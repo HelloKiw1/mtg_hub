@@ -39,6 +39,10 @@ describe('OpenCV card contours', () => {
     expect(cards[0]!.corners[2].y).toBeCloseTo(332 / 480, 1)
     expect(cards[0]!.signature).toHaveLength(864)
   })
+  it('detects card boundaries with low contrast against the background', () => {
+    const cards = findCards(cv, scene([{ x: 210, y: 80, width: 180, height: 252, color: [50, 55, 50] }]))
+    expect(cards).toHaveLength(1)
+  })
   it('returns separate outlines for two visible cards', () => {
     expect(findCards(cv, scene([{ x: 50, y: 90, width: 160, height: 224 }, { x: 360, y: 70, width: 180, height: 252 }]))).toHaveLength(2)
   })

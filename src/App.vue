@@ -6,7 +6,8 @@ import type { MagicCard } from './types'
 import CardDetails from './components/CardDetails.vue'
 import LiveCamera from './components/LiveCamera.vue'
 import { decodeImage, prepareOcr } from './services/image'
-import { extractNames, lookupCards, LookupError } from './services/scryfall'
+import { extractCardClues, extractNames, lookupCards, lookupCardsByClues, LookupError } from './services/scryfall'
+import { compareCardImages } from './services/visualMatch'
 
 const liveCamera = ref<InstanceType<typeof LiveCamera> | null>(null)
 const upload = ref<HTMLInputElement | null>(null)
@@ -19,6 +20,7 @@ const error = ref('')
 const captured = ref('')
 const manualName = ref('')
 const recognizedText = ref('')
+const visualMessage = ref('')
 const selected = ref<MagicCard | null>(null)
 const candidates = ref<MagicCard[]>([])
 const hasScanned = ref(false)
@@ -56,6 +58,7 @@ function beginLookup() {
   selected.value = null
   candidates.value = []
   error.value = ''
+  visualMessage.value = ''
   busy.value = true
   progress.value = 0
   return { signal: activeController.signal, id: ++operation, abort: () => activeController.abort() }
@@ -64,7 +67,24 @@ function beginLookup() {
 function showCards(cards: MagicCard[]) {
   candidates.value = cards
   // A name lookup identifies the card, not its exact physical printing.
-  selected.value = cards.length === 1 ? cards[0]! : null
+  selected.value = cards.find((card) => card.match === 'visual') ?? (cards.length === 1 ? cards[0]! : null)
+}
+
+async function showMatches(cards: MagicCard[], canvas: HTMLCanvasElement | null, signal: AbortSignal) {
+  if (cards.length < 2 || !canvas) { showCards(cards); return }
+  status.value = 'Comparando a arte das possíveis correspondências…'
+  const comparison = await compareCardImages(canvas, cards, signal)
+  signal.throwIfAborted()
+  if (!comparison.compared) {
+    visualMessage.value = 'Não foi possível comparar visualmente esta captura; as opções abaixo não foram ordenadas pela imagem.'
+  } else if (comparison.unavailable) {
+    visualMessage.value = `Comparação visual parcial: ${comparison.compared} de ${cards.length} imagens disponíveis.`
+  } else if (comparison.confident) {
+    visualMessage.value = 'A primeira opção teve forte semelhança visual e foi selecionada. Confira a imagem para confirmar.'
+  } else {
+    visualMessage.value = 'Opções ordenadas pela semelhança visual. A comparação não foi conclusiva; confira as imagens.'
+  }
+  showCards(comparison.cards)
 }
 
 async function identify(canvas: HTMLCanvasElement) {
@@ -83,6 +103,7 @@ async function identify(canvas: HTMLCanvasElement) {
     const ratio = canvas.width / canvas.height
     const passes = ratio > 0.6 && ratio < 0.85 ? [true, false] : [false]
     const tried = new Set<string>()
+    let approximateCards: MagicCard[] = []
     for (const titleOnly of passes) {
       status.value = 'Lendo o nome da carta…'
       const { PSM } = await import('tesseract.js')
@@ -90,18 +111,28 @@ async function identify(canvas: HTMLCanvasElement) {
       const result = await engine.recognize(prepareOcr(canvas, titleOnly))
       signal.throwIfAborted()
       recognizedText.value = result.data.text.trim()
-      if (result.data.confidence < 45) continue
-      const names = extractNames(result.data.text)
-      if (names[0]) manualName.value = names[0]
-      status.value = 'Procurando no Scryfall…'
-      for (const name of names) {
-        if (tried.has(name)) continue
-        tried.add(name)
-        const cards = await lookupCards(name, signal)
-        signal.throwIfAborted()
-        if (cards.length) { showCards(cards); return }
+      if (result.data.confidence >= 45) {
+        const names = extractNames(result.data.text)
+        if (names[0]) manualName.value = names[0]
+        status.value = 'Procurando pelo nome no Scryfall…'
+        for (const name of names) {
+          if (tried.has(name)) continue
+          tried.add(name)
+          const cards = await lookupCards(name, signal)
+          signal.throwIfAborted()
+          if (cards.length && !cards.every((card) => card.match === 'approximate')) { await showMatches(cards, canvas, signal); return }
+          if (cards.length) approximateCards = cards
+        }
       }
     }
+    const clues = extractCardClues(recognizedText.value)
+    if (clues.types.length || clues.manaCost || clues.rulesTerms.length >= 2) {
+      status.value = 'Comparando custo, tipo e texto da carta…'
+      const cards = await lookupCardsByClues(clues, signal)
+      signal.throwIfAborted()
+      if (cards.length) { await showMatches(cards, canvas, signal); return }
+    }
+    if (approximateCards.length) { showCards(approximateCards); return }
     error.value = 'Não consegui identificar a carta. Tente outra foto com o nome nítido ou corrija o nome abaixo.'
   } catch (cause) {
     if (operation !== id || disposed) return
@@ -148,7 +179,7 @@ async function searchByName() {
   try {
     const cards = await lookupCards(manualName.value, signal)
     signal.throwIfAborted()
-    showCards(cards)
+    await showMatches(cards, lastCanvas, signal)
     if (!cards.length) error.value = 'Nenhuma carta encontrada com esse nome. Confira a escrita em português ou inglês.'
   } catch (cause) {
     if (id === operation) error.value = signal.aborted ? 'A consulta demorou demais. Tente novamente.' : cause instanceof Error ? cause.message : 'A consulta falhou.'
@@ -211,7 +242,7 @@ onBeforeUnmount(() => {
 
       <div v-if="error" class="error-message" role="alert"><Info :size="19" /><p>{{ error }}</p><button aria-label="Fechar aviso" @click="error = ''"><X :size="17" /></button></div>
 
-      <section v-if="candidates.length > 1" class="candidate-panel" aria-labelledby="candidate-title"><h2 id="candidate-title">Qual destas é a sua carta?</h2><p>O nome lido corresponde a mais de uma carta. Escolha para ver os detalhes.</p><div class="candidate-list"><button v-for="card in candidates" :key="card.id" :class="{ active: selected?.id === card.id }" @click="selected = card"><Check v-if="selected?.id === card.id" :size="16" />{{ card.printed_name ?? card.name }}</button></div></section>
+      <section v-if="candidates.length > 1" class="candidate-panel" aria-labelledby="candidate-title"><h2 id="candidate-title">Qual destas é a sua carta?</h2><p>{{ visualMessage || (candidates[0]?.match === 'clue' ? 'Comparamos as pistas visíveis da carta. Escolha a correspondência correta.' : 'O nome lido corresponde a mais de uma carta. Escolha para ver os detalhes.') }}</p><div class="candidate-list"><button v-for="card in candidates" :key="card.id" :class="{ active: selected?.id === card.id }" @click="selected = card"><Check v-if="selected?.id === card.id" :size="16" /><span>{{ card.printed_name ?? card.name }}</span><small v-if="card.visualSimilarity !== undefined">{{ Math.round(card.visualSimilarity * 100) }}% visual</small></button></div></section>
 
       <details class="manual-search" :open="hasScanned && !selected && !busy || undefined">
         <summary><span><Search :size="17" /> Quer procurar pelo nome?</span><ChevronDown :size="17" /></summary>

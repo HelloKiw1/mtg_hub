@@ -45,13 +45,15 @@ function nested(a: Quad, b: Quad): boolean {
 
 export function findCards(cv: Cv, frame: PixelFrame): CardDetection[] {
   const source = cv.matFromArray(frame.height, frame.width, cv.CV_8UC4, frame.data)
-  const gray = new cv.Mat(), blurred = new cv.Mat(), edges = new cv.Mat(), hierarchy = new cv.Mat()
+  const gray = new cv.Mat(), blurred = new cv.Mat(), edges = new cv.Mat(), softEdges = new cv.Mat(), hierarchy = new cv.Mat()
   const contours = new cv.MatVector()
-  const kernel = cv.Mat.ones(3, 3, cv.CV_8U)
+  const kernel = cv.Mat.ones(5, 5, cv.CV_8U)
   try {
     cv.cvtColor(source, gray, cv.COLOR_RGBA2GRAY)
     cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0)
     cv.Canny(blurred, edges, 40, 120)
+    cv.Canny(blurred, softEdges, 12, 45)
+    cv.bitwise_or(edges, softEdges, edges)
     cv.morphologyEx(edges, edges, cv.MORPH_CLOSE, kernel)
     cv.findContours(edges, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)
     const shapes: { corners: Quad; area: number }[] = []
@@ -59,19 +61,19 @@ export function findCards(cv: Cv, frame: PixelFrame): CardDetection[] {
       const contour = contours.get(i), polygon = new cv.Mat()
       try {
         const area = cv.contourArea(contour)
-        if (area < frame.width * frame.height * 0.025 || area > frame.width * frame.height * 0.94) continue
-        cv.approxPolyDP(contour, polygon, cv.arcLength(contour, true) * 0.025, true)
+        if (area < frame.width * frame.height * 0.015 || area > frame.width * frame.height * 0.94) continue
+        cv.approxPolyDP(contour, polygon, cv.arcLength(contour, true) * 0.03, true)
         if (polygon.rows !== 4 || !cv.isContourConvex(polygon)) continue
         const points = Array.from({ length: 4 }, (_, n) => ({ x: polygon.data32S[n * 2]!, y: polygon.data32S[n * 2 + 1]! }))
         if (points.some((p) => p.x < 2 || p.y < 2 || p.x >= frame.width - 2 || p.y >= frame.height - 2)) continue
         const corners = orderCorners(points)
         const width = (distance(corners[0], corners[1]) + distance(corners[2], corners[3])) / 2
         const height = (distance(corners[0], corners[3]) + distance(corners[1], corners[2])) / 2
-        if (width < 58 || height < 80 || width / height < 0.54 || width / height > 0.88) continue
+        if (width < 48 || height < 68 || width / height < 0.5 || width / height > 0.92) continue
         const rectangular = corners.every((p, n) => {
           const a = corners[(n + 3) % 4]!, b = corners[(n + 1) % 4]!
           const cosine = ((a.x - p.x) * (b.x - p.x) + (a.y - p.y) * (b.y - p.y)) / (distance(a, p) * distance(b, p))
-          return Math.abs(cosine) < 0.55
+          return Math.abs(cosine) < 0.65
         })
         if (rectangular) shapes.push({ corners: corners.map((p) => ({ x: p.x / frame.width, y: p.y / frame.height })) as Quad, area: area / (frame.width * frame.height) })
       } finally { contour.delete(); polygon.delete() }
@@ -83,7 +85,7 @@ export function findCards(cv: Cv, frame: PixelFrame): CardDetection[] {
       if (cards.length === 4) break
     }
     return cards
-  } finally { source.delete(); gray.delete(); blurred.delete(); edges.delete(); hierarchy.delete(); contours.delete(); kernel.delete() }
+  } finally { source.delete(); gray.delete(); blurred.delete(); edges.delete(); softEdges.delete(); hierarchy.delete(); contours.delete(); kernel.delete() }
 }
 
 export function rectifyFrame(cv: Cv, frame: PixelFrame, corners: Quad): PixelFrame {

@@ -9,11 +9,12 @@ export interface CardFace {
   power?: string
   toughness?: string
   loyalty?: string
-  image_uris?: { normal?: string; large?: string }
+  image_uris?: { normal?: string; large?: string; art_crop?: string }
 }
 
 export interface MagicCard extends CardFace {
-  match?: 'exact' | 'approximate'
+  match?: 'exact' | 'approximate' | 'clue' | 'visual'
+  visualSimilarity?: number
   id: string
   lang: string
   set: string

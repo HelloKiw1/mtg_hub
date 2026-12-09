@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cameraCrop } from './image'
-import { extractNames, lookupCards, similarName } from './scryfall'
+import { extractCardClues, extractNames, lookupCards, lookupCardsByClues, similarName } from './scryfall'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,6 +15,16 @@ describe('OCR names', () => {
   it('ignores blank and numeric noise and limits requests from rules text', () => {
     expect(extractNames('12\n\nA\n: |,\n')).toEqual([])
     expect(extractNames('Black Lotus\nOne line\nTwo lines\nThree lines\nFourth line')).toHaveLength(4)
+  })
+  it('extracts mana, card type, and distinctive rules words as fallback clues', () => {
+    expect(extractCardClues('Lightning Strike\n1R\nInstant\nLightning Strike deals 3 damage to any target.')).toEqual({
+      manaCost: '1r',
+      types: ['instant'],
+      rulesTerms: ['lightning', 'strike', 'deals', 'damage'],
+    })
+    const portuguese = extractCardClues('Contramágica\nUU\nMágica Instantânea\nAnule a mágica alvo.')
+    expect(portuguese.types).toEqual(['instant'])
+    expect(portuguese.rulesTerms).toEqual(['anule'])
   })
 })
 
@@ -49,6 +59,33 @@ describe('Scryfall lookup', () => {
     vi.stubGlobal('fetch', fetcher)
     expect((await lookupCards('Lightnlng Bolt', new AbortController().signal))[0]?.name).toBe('Lightning Bolt')
     expect(fetcher.mock.calls[1]![0]).toContain('/cards/named?fuzzy=')
+  })
+  it('uses mana, type, and recognized rules text to rank fallback candidates', async () => {
+    const fetcher = vi.fn().mockImplementation(() => new Response(JSON.stringify({ data: [{
+      id: 'lightning-strike',
+      name: 'Lightning Strike',
+      mana_cost: '{1}{R}',
+      type_line: 'Instant',
+      oracle_text: 'Lightning Strike deals 3 damage to any target.',
+    }] })))
+    vi.stubGlobal('fetch', fetcher)
+    const clues = extractCardClues('Lightning Strike\n1R\nInstant\nLightning Strike deals 3 damage to any target.')
+    const cards = await lookupCardsByClues(clues, new AbortController().signal)
+    expect(cards.map((card) => [card.name, card.match])).toEqual([['Lightning Strike', 'clue']])
+    expect(new URL(fetcher.mock.calls[0]![0]).searchParams.get('q')).toContain('m:1r t:instant')
+  })
+  it('maps common Portuguese rules text to searchable Oracle terms', async () => {
+    const fetcher = vi.fn().mockImplementation(() => new Response(JSON.stringify({ data: [{
+      id: 'counterspell',
+      name: 'Counterspell',
+      mana_cost: '{U}{U}',
+      type_line: 'Instant',
+      oracle_text: 'Counter target spell.',
+    }] })))
+    vi.stubGlobal('fetch', fetcher)
+    const clues = extractCardClues('Contramágica\nUU\nMágica Instantânea\nAnule a mágica alvo.')
+    expect(await lookupCardsByClues(clues, new AbortController().signal)).toHaveLength(1)
+    expect(new URL(fetcher.mock.calls[0]![0]).searchParams.get('q')).toContain('o:counter')
   })
   it('does not retry a rate-limit response', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response('', { status: 429 }))

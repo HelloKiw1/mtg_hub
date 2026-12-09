@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{
   canRetry?: boolean
 }>(), { captured: '', busy: false, status: '', progress: 0, error: '', hasCandidates: false, canRetry: false })
 defineEmits<{ retry: []; cancel: [] }>()
-const badgeLabel = computed(() => props.busy ? 'Identificando…' : props.card?.match === 'approximate' ? 'Confira o resultado' : props.card ? 'Encontrada' : props.captured ? 'Captura salva' : 'Aguardando leitura')
+const badgeLabel = computed(() => props.busy ? 'Identificando…' : props.card?.match === 'visual' ? 'Semelhança visual' : props.card?.match === 'clue' ? 'Confira as pistas' : props.card?.match === 'approximate' ? 'Confira o resultado' : props.card ? 'Encontrada' : props.captured ? 'Captura salva' : 'Aguardando leitura')
 const faceIndex = ref(0)
 const imageFailed = ref(false)
 watch(() => props.card?.id, () => { faceIndex.value = 0; imageFailed.value = false })
@@ -69,7 +69,9 @@ function changeFace() { faceIndex.value = faceIndex.value === 0 ? 1 : 0; imageFa
         <button v-if="card.card_faces?.length === 2" class="button flip-button" @click="changeFace"><RotateCw :size="15" /> Virar carta</button>
       </div>
       <div class="card-info">
-        <p v-if="card.match === 'approximate'" class="reference-note">Encontramos um nome parecido com o texto lido. Confira a imagem para confirmar a carta.</p>
+        <p v-if="card.match === 'visual'" class="reference-note">A arte desta carta foi comparada visualmente com a captura e teve forte semelhança. Confira a imagem; isso não confirma edição ou autenticidade.</p>
+        <p v-if="card.match === 'clue'" class="reference-note">Resultado sugerido pela comparação de custo de mana, tipo e texto reconhecido. Confira a imagem para confirmar.</p>
+        <p v-else-if="card.match === 'approximate'" class="reference-note">Encontramos um nome parecido com o texto lido. Confira a imagem para confirmar a carta.</p>
         <div class="card-title-row"><h3>{{ face?.printed_name ?? face?.name }}</h3><span v-if="face?.mana_cost" class="mana-cost">{{ face.mana_cost }}</span></div>
         <p v-if="face?.printed_name && face.printed_name !== face.name" class="original-name">{{ face.name }}</p>
         <p class="type-line">{{ face?.printed_type_line ?? face?.type_line }}</p>

@@ -166,6 +166,8 @@ h2 { font-size: 15px; font-weight: 600; letter-spacing: -.2px; }
 .candidate-panel > p { color: var(--muted); font-size: 13px; margin-top: 8px; line-height: 1.6; }
 .candidate-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
 .candidate-list > button { display: flex; align-items: center; gap: 6px; padding: 9px 13px; background: #23301f; color: #dbe7d1; border: 1px solid #4e6240; border-radius: 6px; font-size: 14px; }
+.candidate-list > button small { margin-left: 5px; color: #a9bf96; white-space: nowrap; font-size: 11px; }
+.candidate-list > button.active small { color: #39452f; }
 .candidate-list > button.active { color: #192413; background: var(--accent); }
 .manual-search { border: 1px solid var(--border); border-radius: 10px; margin-top: 20px; background: #151e18; }
 .manual-search > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; padding: 18px 21px; font-size: 14px; color: #bfccba; }
