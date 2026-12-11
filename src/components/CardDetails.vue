@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { Camera, Check, ExternalLink, LoaderCircle, RotateCw, Sparkles, ScanLine, X } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Camera, Check, ExternalLink, Languages, LoaderCircle, RotateCw, Sparkles, ScanLine, X } from '@lucide/vue'
 import type { MagicCard } from '../types'
+import { translateCardToPortuguese } from '../services/scryfall'
+import ManaCost from './ManaCost.vue'
+import ManaText from './ManaText.vue'
+import QuantityStepper from './QuantityStepper.vue'
+import CardReferenceInfo from './CardReferenceInfo.vue'
 
 const props = withDefaults(defineProps<{
   card: MagicCard | null
@@ -12,18 +17,92 @@ const props = withDefaults(defineProps<{
   error?: string
   hasCandidates?: boolean
   canRetry?: boolean
-}>(), { captured: '', busy: false, status: '', progress: 0, error: '', hasCandidates: false, canRetry: false })
-defineEmits<{ retry: []; cancel: [] }>()
-const badgeLabel = computed(() => props.busy ? 'Identificando…' : props.card?.match === 'visual' ? 'Semelhança visual' : props.card?.match === 'clue' ? 'Confira as pistas' : props.card?.match === 'approximate' ? 'Confira o resultado' : props.card ? 'Encontrada' : props.captured ? 'Captura salva' : 'Aguardando leitura')
+  quantity?: number
+}>(), { captured: '', busy: false, status: '', progress: 0, error: '', hasCandidates: false, canRetry: false, quantity: 1 })
+const emit = defineEmits<{
+  retry: []
+  'restart-camera': []
+  cancel: []
+  'quantity-change': [quantity: number]
+  'save-to-binder': []
+}>()
+const badgeLabel = computed(() => props.busy ? 'Identificando…' : props.card ? 'Encontrada' : props.captured ? 'Captura salva' : 'Aguardando leitura')
 const faceIndex = ref(0)
 const imageFailed = ref(false)
-watch(() => props.card?.id, () => { faceIndex.value = 0; imageFailed.value = false })
+const capturePreviewOpen = ref(false)
+const captureLightbox = ref<HTMLElement | null>(null)
+const translatedCard = ref<MagicCard | null>(null)
+const translated = ref(false)
+const translating = ref(false)
+const translationError = ref('')
+let translationController: AbortController | null = null
+watch(() => props.card?.id, () => {
+  faceIndex.value = 0
+  imageFailed.value = false
+  translationController?.abort()
+  translationController = null
+  translatedCard.value = null
+  translated.value = false
+  translating.value = false
+  translationError.value = ''
+})
 const face = computed(() => props.card?.card_faces?.[faceIndex.value] ?? props.card)
 const image = computed(() => face.value?.image_uris?.normal ?? props.card?.image_uris?.normal)
-const rarity: Record<string, string> = { common: 'Comum', uncommon: 'Incomum', rare: 'Rara', mythic: 'Mítica', special: 'Especial', bonus: 'Bônus' }
-const legalities = computed(() => Object.entries(props.card?.legalities ?? {}).filter(([key]) => ['standard', 'pioneer', 'modern', 'commander', 'legacy', 'vintage'].includes(key)))
-const legalityLabels: Record<string, string> = { legal: 'Permitida', not_legal: 'Não permitida', banned: 'Banida', restricted: 'Restrita' }
+const translatedFace = computed(() => translatedCard.value?.card_faces?.[faceIndex.value] ?? translatedCard.value)
+const displayName = computed(() => translated.value && translatedFace.value
+  ? translatedFace.value.printed_name ?? translatedFace.value.name
+  : face.value?.printed_name ?? face.value?.name)
+const originalName = computed(() => {
+  if (translated.value && displayName.value !== (face.value?.printed_name ?? face.value?.name)) {
+    return face.value?.printed_name ?? face.value?.name
+  }
+  return face.value?.printed_name && face.value.printed_name !== face.value.name ? face.value.name : ''
+})
+const displayTypeLine = computed(() => translated.value && translatedFace.value
+  ? translatedFace.value.printed_type_line ?? translatedFace.value.type_line ?? face.value?.printed_type_line ?? face.value?.type_line
+  : face.value?.printed_type_line ?? face.value?.type_line)
+const displayRulesText = computed(() => translated.value && translatedFace.value
+  ? translatedFace.value.printed_text ?? translatedFace.value.oracle_text ?? face.value?.printed_text ?? face.value?.oracle_text
+  : face.value?.printed_text ?? face.value?.oracle_text)
+const displayFlavorText = computed(() => translated.value && translatedFace.value
+  ? translatedFace.value.flavor_text
+  : face.value?.flavor_text)
 function changeFace() { faceIndex.value = faceIndex.value === 0 ? 1 : 0; imageFailed.value = false }
+function openCapturePreview() {
+  capturePreviewOpen.value = true
+  requestAnimationFrame(() => captureLightbox.value?.focus())
+}
+async function toggleTranslation() {
+  if (translatedCard.value) {
+    translated.value = !translated.value
+    translationError.value = ''
+    return
+  }
+  const card = props.card
+  if (!card || card.lang === 'pt' || translating.value) return
+
+  const controller = new AbortController()
+  translationController = controller
+  translating.value = true
+  translationError.value = ''
+  try {
+    const result = await translateCardToPortuguese(card, controller.signal)
+    if (props.card?.id === card.id) {
+      translatedCard.value = result.card
+      translated.value = true
+    }
+  } catch (cause) {
+    if (!controller.signal.aborted) {
+      translationError.value = cause instanceof Error ? cause.message : 'Não foi possível carregar a tradução para português.'
+    }
+  } finally {
+    if (translationController === controller) {
+      translationController = null
+      translating.value = false
+    }
+  }
+}
+onBeforeUnmount(() => translationController?.abort())
 </script>
 
 <template>
@@ -34,8 +113,8 @@ function changeFace() { faceIndex.value = faceIndex.value === 0 ? 1 : 0; imageFa
     </div>
 
     <figure v-if="captured" class="saved-capture" :class="{ compact: card }">
-      <img :src="captured" alt="Captura salva da sua carta" />
-      <figcaption><span><Camera :size="15" /> Sua captura</span><p><Check :size="14" /> Imagem salva para identificação</p></figcaption>
+      <button class="saved-capture-image" aria-label="Ampliar captura salva da carta" @click="openCapturePreview"><img :src="captured" alt="" /></button>
+      <figcaption><button class="capture-preview-link" @click="openCapturePreview"><Camera :size="15" /> Sua captura</button><p><Check :size="14" /> Imagem salva para identificação</p></figcaption>
     </figure>
 
     <div v-if="busy" class="identification-process" role="status" aria-live="polite">
@@ -49,7 +128,10 @@ function changeFace() { faceIndex.value = faceIndex.value === 0 ? 1 : 0; imageFa
     <div v-else-if="!card && captured" class="capture-outcome">
       <h3>{{ hasCandidates ? 'Encontramos possíveis correspondências' : error ? 'Vamos tentar de novo?' : 'Sua captura está salva' }}</h3>
       <p>{{ hasCandidates ? 'Escolha uma das cartas abaixo para ver os detalhes. A captura continua salva aqui.' : error || 'Você pode identificar esta imagem novamente sem mostrar a carta para a câmera.' }}</p>
-      <button v-if="canRetry" class="button secondary" @click="$emit('retry')"><RotateCw :size="16" /> Tentar identificar captura</button>
+      <div class="capture-outcome-actions">
+        <button v-if="canRetry" class="button secondary" @click="$emit('retry')"><RotateCw :size="16" /> Tentar identificar captura</button>
+        <button class="button primary" @click="$emit('restart-camera')"><Camera :size="16" /> Apresentar carta novamente</button>
+      </div>
     </div>
 
     <div v-else-if="!card" class="empty-result">
@@ -69,25 +151,42 @@ function changeFace() { faceIndex.value = faceIndex.value === 0 ? 1 : 0; imageFa
         <button v-if="card.card_faces?.length === 2" class="button flip-button" @click="changeFace"><RotateCw :size="15" /> Virar carta</button>
       </div>
       <div class="card-info">
-        <p v-if="card.match === 'visual'" class="reference-note">A arte desta carta foi comparada visualmente com a captura e teve forte semelhança. Confira a imagem; isso não confirma edição ou autenticidade.</p>
-        <p v-if="card.match === 'clue'" class="reference-note">Resultado sugerido pela comparação de custo de mana, tipo e texto reconhecido. Confira a imagem para confirmar.</p>
-        <p v-else-if="card.match === 'approximate'" class="reference-note">Encontramos um nome parecido com o texto lido. Confira a imagem para confirmar a carta.</p>
-        <div class="card-title-row"><h3>{{ face?.printed_name ?? face?.name }}</h3><span v-if="face?.mana_cost" class="mana-cost">{{ face.mana_cost }}</span></div>
-        <p v-if="face?.printed_name && face.printed_name !== face.name" class="original-name">{{ face.name }}</p>
-        <p class="type-line">{{ face?.printed_type_line ?? face?.type_line }}</p>
-        <p v-if="face?.printed_text || face?.oracle_text" class="rules-text">{{ face?.printed_text ?? face?.oracle_text }}</p>
+        <div class="card-title-row"><div class="card-title-name"><h3>{{ displayName }}</h3><CardReferenceInfo :card="card" /></div><ManaCost :cost="face?.mana_cost" /></div>
+        <p v-if="originalName" class="original-name">{{ originalName }}</p>
+        <p class="type-line">{{ displayTypeLine }}</p>
+        <p v-if="displayRulesText" class="rules-text"><ManaText :text="displayRulesText" /></p>
+        <p v-if="displayFlavorText" class="flavor-text">{{ displayFlavorText }}</p>
         <div v-if="face?.power || face?.loyalty" class="stats-badge">{{ face.power ? `${face.power} / ${face.toughness}` : `Lealdade: ${face.loyalty}` }}</div>
-        <dl class="card-metadata">
-          <div><dt>Edição da referência</dt><dd>{{ card.set_name }}</dd></div>
-          <div><dt>Número</dt><dd>{{ card.set.toUpperCase() }} · {{ card.collector_number }}</dd></div>
-          <div><dt>Raridade</dt><dd>{{ rarity[card.rarity] ?? card.rarity }}</dd></div>
-          <div><dt>Idioma da referência</dt><dd>{{ ({ en: 'Inglês', pt: 'Português', ja: 'Japonês', es: 'Espanhol' } as Record<string, string>)[card.lang] ?? card.lang.toUpperCase() }}</dd></div>
-        </dl>
-        <div v-if="legalities.length" class="format-list" aria-label="Legalidade por formato"><span v-for="[format, state] in legalities" :key="format" :class="{ legal: state === 'legal' }" :title="legalityLabels[state] ?? state">{{ format }}<span class="sr-only">: {{ legalityLabels[state] ?? state }}</span></span></div>
-        <p class="reference-note">O nome identifica a carta. Edição, idioma e acabamento da sua cópia precisam de confirmação.</p>
-        <a class="scryfall-link" :href="card.scryfall_uri" target="_blank" rel="noopener noreferrer">Ver no Scryfall <ExternalLink :size="14" /></a>
+        <div class="card-actions">
+          <div class="card-actions-buttons">
+            <QuantityStepper :quantity="quantity" label="Quantidade a salvar" @change="emit('quantity-change', $event)" />
+            <div class="card-action-controls">
+              <button class="button primary binder-save-button" @click="emit('save-to-binder')">Salvar no Fichário</button>
+              <button
+                class="button secondary translation-button"
+                :aria-label="translating ? 'Buscando tradução' : card.lang === 'pt' ? 'A carta já está em português' : translated ? 'Ver carta em inglês' : 'Traduzir para português brasileiro'"
+                :title="translating ? 'Buscando tradução' : card.lang === 'pt' ? 'A carta já está em português' : translated ? 'Ver carta em inglês' : 'Traduzir para português brasileiro'"
+                :disabled="translating || card.lang === 'pt'"
+                @click="toggleTranslation"
+              >
+                <LoaderCircle v-if="translating" :size="16" class="spinning" />
+                <Languages v-else :size="16" />
+                {{ translating ? '…' : translated ? 'EN' : 'PT' }}
+              </button>
+            </div>
+          </div>
+          <p v-if="translationError" class="translation-error" role="alert">{{ translationError }}</p>
+          <a class="scryfall-link" :href="card.scryfall_uri" target="_blank" rel="noopener noreferrer">Ver no Scryfall <ExternalLink :size="14" /></a>
+        </div>
       </div>
     </div>
+
+    <Teleport to="body">
+      <div v-if="capturePreviewOpen" ref="captureLightbox" class="capture-lightbox" role="dialog" aria-modal="true" aria-label="Captura salva da carta" tabindex="-1" @click.self="capturePreviewOpen = false" @keydown.esc.stop="capturePreviewOpen = false">
+        <button class="capture-lightbox-close" aria-label="Fechar captura ampliada" @click="capturePreviewOpen = false"><X :size="22" /></button>
+        <img :src="captured" alt="Captura da carta usada para identificação" />
+      </div>
+    </Teleport>
   </section>
 </template>
 

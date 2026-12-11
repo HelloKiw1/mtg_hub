@@ -2,8 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Aperture, Camera, CameraOff, Check, LoaderCircle } from '@lucide/vue'
 import { cameraCrop } from '../services/image'
-import { cornerDistance, LiveScanGate } from '../services/liveGeometry'
-import type { CardDetection, Quad, ScanState } from '../services/liveGeometry'
+import { cornerDistance, findCardAtPoint, LiveScanGate } from '../services/liveGeometry'
+import type { CardDetection, Point, Quad, ScanState } from '../services/liveGeometry'
 import type { PixelFrame } from '../services/cardVision'
 import { VisionClient } from '../services/visionClient'
 
@@ -13,6 +13,7 @@ const emit = defineEmits<{
   active: [active: boolean]
   starting: [starting: boolean]
   error: [message: string]
+  cancel: []
 }>()
 const video = ref<HTMLVideoElement | null>(null)
 const active = ref(false)
@@ -21,6 +22,13 @@ const detectorReady = ref(false)
 const detections = ref<CardDetection[]>([])
 const currentCorners = ref<Quad | null>(null)
 const scanState = ref<ScanState>('searching')
+const manualSelection = ref(false)
+const manualBusy = ref(false)
+const manualSelectionError = ref('')
+const manualPreviewUrl = ref('')
+const manualPreview = ref<HTMLImageElement | null>(null)
+const dragStart = ref<Point | null>(null)
+const dragEnd = ref<Point | null>(null)
 const gate = new LiveScanGate()
 let stream: MediaStream | null = null
 let vision: VisionClient | null = null
@@ -29,6 +37,9 @@ let generation = 0
 let sequence = 0
 let currentToken: number | null = null
 let pendingResult = false
+let manualOperation = 0
+let manualCanvas: HTMLCanvasElement | null = null
+let manualFrame: PixelFrame | null = null
 let destroyed = false
 const frameCanvas = document.createElement('canvas')
 const context = frameCanvas.getContext('2d', { willReadFrequently: true })!
@@ -48,6 +59,23 @@ const badgePosition = computed(() => {
   if (!corners) return { left: '50%', top: '50%' }
   return { left: `${corners.reduce((sum, p) => sum + p.x * 25, 0)}%`, top: `${corners.reduce((sum, p) => sum + p.y * 25, 0)}%` }
 })
+const manualSelectionBoxStyle = computed(() => {
+  const start = dragStart.value
+  const end = dragEnd.value
+  const preview = manualPreview.value
+  const source = manualCanvas
+  if (!start || !end || !preview || !source) return { display: 'none' }
+  const bounds = preview.getBoundingClientRect()
+  const scale = Math.min(bounds.width / source.width, bounds.height / source.height)
+  const width = source.width * scale
+  const height = source.height * scale
+  return {
+    left: `${(bounds.width - width) / 2 + Math.min(start.x, end.x) * width}px`,
+    top: `${(bounds.height - height) / 2 + Math.min(start.y, end.y) * height}px`,
+    width: `${Math.abs(end.x - start.x) * width}px`,
+    height: `${Math.abs(end.y - start.y) * height}px`,
+  }
+})
 
 watch(() => props.busy, (busy, previous) => {
   if (previous && !busy && pendingResult && currentToken !== null) {
@@ -66,6 +94,7 @@ function invalidate() {
 
 function stop() {
   ++generation
+  clearManualSelection()
   if (timer) clearTimeout(timer)
   timer = null
   invalidate()
@@ -83,6 +112,184 @@ function stop() {
   scanState.value = gate.state
   emit('active', false)
   emit('starting', false)
+}
+
+function frameToCanvas(frame: PixelFrame): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = frame.width
+  canvas.height = frame.height
+  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(frame.data), frame.width, frame.height), 0, 0)
+  return canvas
+}
+
+function pauseCameraForManualSelection() {
+  ++generation
+  if (timer) clearTimeout(timer)
+  timer = null
+  invalidate()
+  stream?.getTracks().forEach((track) => track.stop())
+  stream = null
+  if (video.value) {
+    video.value.pause()
+    video.value.srcObject = null
+  }
+  active.value = false
+  starting.value = false
+  detections.value = []
+  currentCorners.value = null
+  gate.reset()
+  scanState.value = gate.state
+  emit('active', false)
+  emit('starting', false)
+}
+
+function beginManualCapture() {
+  if (!active.value || !detectorReady.value || !vision) return
+  const frame = getFrame(1920)
+  if (!frame) {
+    emit('error', 'Não foi possível capturar o vídeo. Tente novamente ou envie uma foto.')
+    return
+  }
+  emit('error', '')
+  if (props.busy) emit('cancel')
+  manualFrame = frame
+  manualCanvas = frameToCanvas(frame)
+  manualPreviewUrl.value = manualCanvas.toDataURL('image/jpeg', 0.92)
+  manualSelectionError.value = ''
+  dragStart.value = null
+  dragEnd.value = null
+  manualSelection.value = true
+  pauseCameraForManualSelection()
+}
+
+function handleStageClick(event: MouseEvent) {
+  if (event.target instanceof Element && event.target.closest('button')) return
+  beginManualCapture()
+}
+
+function displayedImageRect() {
+  const preview = manualPreview.value
+  const source = manualCanvas
+  if (!preview || !source) return null
+  const bounds = preview.getBoundingClientRect()
+  const scale = Math.min(bounds.width / source.width, bounds.height / source.height)
+  const width = source.width * scale
+  const height = source.height * scale
+  return {
+    left: bounds.left + (bounds.width - width) / 2,
+    top: bounds.top + (bounds.height - height) / 2,
+    width,
+    height,
+  }
+}
+
+function previewPoint(event: PointerEvent): Point | null {
+  const rect = displayedImageRect()
+  if (!rect) return null
+  const x = (event.clientX - rect.left) / rect.width
+  const y = (event.clientY - rect.top) / rect.height
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null
+  return { x, y }
+}
+
+function beginPreviewPointer(event: PointerEvent) {
+  if (manualBusy.value) return
+  const point = previewPoint(event)
+  if (!point) return
+  manualSelectionError.value = ''
+  dragStart.value = point
+  dragEnd.value = point
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function movePreviewPointer(event: PointerEvent) {
+  if (!dragStart.value) return
+  dragEnd.value = previewPoint(event) ?? dragEnd.value
+}
+
+function clearManualSelection() {
+  ++manualOperation
+  manualSelection.value = false
+  manualBusy.value = false
+  manualSelectionError.value = ''
+  manualPreviewUrl.value = ''
+  manualPreview.value = null
+  dragStart.value = null
+  dragEnd.value = null
+  manualCanvas = null
+  manualFrame = null
+}
+
+function submitManualCapture(canvas: HTMLCanvasElement) {
+  clearManualSelection()
+  emit('capture', canvas)
+}
+
+function cropManualRegion(start: Point, end: Point) {
+  if (!manualCanvas) return
+  const left = Math.round(Math.min(start.x, end.x) * manualCanvas.width)
+  const top = Math.round(Math.min(start.y, end.y) * manualCanvas.height)
+  const width = Math.round(Math.abs(end.x - start.x) * manualCanvas.width)
+  const height = Math.round(Math.abs(end.y - start.y) * manualCanvas.height)
+  if (width < 45 || height < 60) {
+    manualSelectionError.value = 'A seleção ficou pequena. Arraste em volta de toda a carta para recortá-la.'
+    return
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  canvas.getContext('2d')!.drawImage(manualCanvas, left, top, width, height, 0, 0, width, height)
+  submitManualCapture(canvas)
+}
+
+async function selectDetectedCard(point: Point) {
+  const source = manualCanvas
+  const frame = manualFrame
+  const client = vision
+  if (!source || !frame || !client) return
+  const operation = ++manualOperation
+  manualBusy.value = true
+  manualSelectionError.value = ''
+  try {
+    const scale = Math.min(1, 960 / source.width, 640 / source.height)
+    const width = Math.round(source.width * scale)
+    const height = Math.round(source.height * scale)
+    const detectionCanvas = document.createElement('canvas')
+    detectionCanvas.width = width
+    detectionCanvas.height = height
+    const detectionContext = detectionCanvas.getContext('2d', { willReadFrequently: true })!
+    detectionContext.drawImage(source, 0, 0, width, height)
+    const pixels = detectionContext.getImageData(0, 0, width, height)
+    const cards = await client.detect({ width, height, data: pixels.data })
+    if (operation !== manualOperation || !manualSelection.value) return
+    const selected = findCardAtPoint(cards, point)
+    if (!selected) {
+      manualSelectionError.value = 'Não encontrei o contorno nesse ponto. Tente clicar no centro da carta ou arraste para selecionar a área.'
+      return
+    }
+    const rectified = await client.rectify(frame, selected.corners)
+    if (operation !== manualOperation || !manualSelection.value) return
+    submitManualCapture(frameToCanvas(rectified))
+  } catch (cause) {
+    if (operation === manualOperation) manualSelectionError.value = cause instanceof Error ? cause.message : 'Não foi possível analisar essa seleção.'
+  } finally {
+    if (operation === manualOperation) manualBusy.value = false
+  }
+}
+
+function finishPreviewPointer(event: PointerEvent) {
+  const start = dragStart.value
+  const end = previewPoint(event) ?? dragEnd.value
+  dragStart.value = null
+  dragEnd.value = null
+  if (!start || !end) return
+  if (Math.hypot(end.x - start.x, end.y - start.y) > 0.018) cropManualRegion(start, end)
+  else void selectDetectedCard(end)
+}
+
+function cancelManualCapture() {
+  clearManualSelection()
+  if (!props.busy) void start()
 }
 
 async function start() {
@@ -197,19 +404,39 @@ onBeforeUnmount(() => { destroyed = true; stop() })
 </script>
 
 <template>
-  <div class="camera-stage" :class="{ 'is-live': active }">
+  <div class="camera-stage" :class="{ 'is-live': active, 'manual-selecting': manualSelection }" @click="handleStageClick">
     <video v-show="active" ref="video" autoplay playsinline muted aria-label="Imagem da câmera com detecção automática de cartas" />
-    <div v-if="!active" class="camera-empty">
+    <div v-if="manualSelection" class="manual-selection-surface">
+      <img
+        ref="manualPreview"
+        class="manual-selection-preview"
+        :src="manualPreviewUrl"
+        alt="Captura da câmera. Clique em uma carta para detectá-la ou arraste para recortar."
+        @pointerdown.prevent="beginPreviewPointer"
+        @pointermove="movePreviewPointer"
+        @pointerup="finishPreviewPointer"
+        @pointercancel="dragStart = null; dragEnd = null"
+      />
+      <div v-if="dragStart && dragEnd" class="manual-selection-box" :style="manualSelectionBoxStyle"></div>
+      <div class="manual-selection-help">
+        <p v-if="manualSelectionError" role="alert">{{ manualSelectionError }}</p>
+        <p v-else>{{ manualBusy ? 'Analisando o ponto selecionado…' : 'Toque na carta. Se o contorno não for encontrado, arraste para recortá-la.' }}</p>
+        <button class="button secondary" :disabled="manualBusy" @click.stop="cancelManualCapture">Voltar à câmera</button>
+      </div>
+      <div v-if="manualBusy" class="manual-selection-loading" role="status"><LoaderCircle :size="23" class="spinning" /> Encontrando a carta…</div>
+    </div>
+    <div v-else-if="!active" class="camera-empty">
       <div class="camera-illustration" aria-hidden="true"><div class="illustration-card"><Aperture :size="35" :stroke-width="1" /></div><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span></div>
       <h3>Sua câmera, seu portal.</h3><p v-if="busy">A identificação continua em “Sua carta”.<br />Você não precisa manter a câmera ligada.</p><p v-else>Mostre uma carta de Magic.<br />A captura começa automaticamente.</p>
       <button class="button primary" :disabled="busy || starting" @click="start"><LoaderCircle v-if="starting" :size="17" class="spinning" /><Camera v-else :size="17" />{{ starting ? 'Iniciando câmera…' : 'Ativar câmera' }}</button>
       <span class="camera-permission">O navegador vai pedir sua permissão</span>
     </div>
 
-    <template v-if="active">
+    <template v-else>
       <svg class="card-outlines" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><polygon v-for="(card, index) in detections" :key="index" :points="outline(card)" :class="{ primary: isPrimary(card), reading: isPrimary(card) && scanState === 'reading', identified: isPrimary(card) && scanState === 'identified' }" vector-effect="non-scaling-stroke" /></svg>
       <span class="live-label"><span></span> Scanner automático</span>
       <button class="stop-camera" title="Desligar câmera" aria-label="Desligar câmera" @click="stop"><CameraOff :size="18" /></button>
+      <button class="manual-capture-button" :disabled="!detectorReady" aria-label="Capturar e escolher" title="Capturar e escolher" @click.stop="beginManualCapture"><Camera :size="16" /></button>
       <div v-if="!detectorReady" class="detector-starting" role="status"><LoaderCircle :size="24" class="spinning" /><span>Preparando detector de cartas…</span></div>
       <div v-if="currentCorners && scanState === 'reading'" class="live-card-badge" :style="badgePosition"><Check :size="20" /><span>Captura salva</span></div>
       <div v-else-if="currentCorners && scanState === 'identified'" class="live-card-badge identified" :style="badgePosition"><Check :size="20" /><span>{{ resultName || 'Carta identificada' }}</span></div>

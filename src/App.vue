@@ -1,28 +1,41 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
-import { Camera, Check, ChevronDown, Diamond, ImagePlus, Info, ScanLine, Search, ShieldCheck, Sparkles, X } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { BookOpen, Camera, Check, ChevronDown, Diamond, ImagePlus, Info, ScanLine, Search, ShieldCheck, Sparkles, X } from '@lucide/vue'
 import type { Worker } from 'tesseract.js'
 import type { MagicCard } from './types'
 import CardDetails from './components/CardDetails.vue'
+import CardBinder from './components/CardBinder.vue'
 import LiveCamera from './components/LiveCamera.vue'
-import { decodeImage, prepareOcr } from './services/image'
-import { extractCardClues, extractNames, lookupCards, lookupCardsByClues, LookupError } from './services/scryfall'
+import { alignCardForOcr, cardOcrRegions, decodeImage, prepareOcr, prepareOcrField } from './services/image'
+import { extractCardClues, extractNames, lookupCards, lookupCardsByClues, lookupCardsByIds, LookupError } from './services/scryfall'
 import { compareCardImages } from './services/visualMatch'
+import { loadBinder, mergeBinder, parseBinder, saveBinder, serializeBinder, updateBinderQuantity } from './services/binder'
+import type { BinderEntry, BinderQuantityMode } from './services/binder'
 
 const liveCamera = ref<InstanceType<typeof LiveCamera> | null>(null)
 const upload = ref<HTMLInputElement | null>(null)
+const manualSearch = ref<HTMLDetailsElement | null>(null)
+const activePage = ref<'scanner' | 'binder'>('scanner')
 const cameraActive = ref(false)
 const cameraStarting = ref(false)
 const busy = ref(false)
+const binderBusy = ref(false)
 const status = ref('')
 const progress = ref(0)
 const error = ref('')
+const identificationNotice = ref('')
+const successMessage = ref('')
 const captured = ref('')
 const manualName = ref('')
 const recognizedText = ref('')
 const visualMessage = ref('')
+const binder = ref<BinderEntry[]>([])
 const selected = ref<MagicCard | null>(null)
 const candidates = ref<MagicCard[]>([])
+const cardQuantity = ref(1)
+const saveDialogOpen = ref(false)
+const saveQuantity = ref(1)
+const importPreview = ref<BinderEntry[] | null>(null)
 const hasScanned = ref(false)
 let worker: Worker | null = null
 let workerLoading: Promise<Worker> | null = null
@@ -31,6 +44,14 @@ let disposed = false
 let operation = 0
 let workerGeneration = 0
 let lastCanvas: HTMLCanvasElement | null = null
+let identificationNoticeTimer: ReturnType<typeof setTimeout> | null = null
+const existingBinderEntry = computed(() => binder.value.find((entry) => entry.card.id === selected.value?.id) ?? null)
+const futureBinderQuantity = computed(() => (existingBinderEntry.value?.quantity ?? 0) + saveQuantity.value)
+const importCopyCount = computed(() => importPreview.value?.reduce((sum, entry) => sum + entry.quantity, 0) ?? 0)
+const importExistingCount = computed(() => importPreview.value?.reduce(
+  (sum, entry) => sum + (binder.value.find((saved) => saved.card.id === entry.card.id)?.quantity ?? 0),
+  0,
+) ?? 0)
 
 async function getWorker(): Promise<Worker> {
   if (worker) return worker
@@ -53,21 +74,44 @@ async function getWorker(): Promise<Worker> {
 
 function beginLookup() {
   controller?.abort()
+  clearIdentificationNoticeTimer()
+  identificationNotice.value = ''
   const activeController = new AbortController()
   controller = activeController
   selected.value = null
   candidates.value = []
   error.value = ''
+  successMessage.value = ''
   visualMessage.value = ''
   busy.value = true
   progress.value = 0
   return { signal: activeController.signal, id: ++operation, abort: () => activeController.abort() }
 }
 
+function clearIdentificationNoticeTimer() {
+  if (identificationNoticeTimer !== null) clearTimeout(identificationNoticeTimer)
+  identificationNoticeTimer = null
+}
+
+function showIdentificationNotice(message: string) {
+  clearIdentificationNoticeTimer()
+  identificationNotice.value = message
+  identificationNoticeTimer = setTimeout(() => {
+    identificationNotice.value = ''
+    identificationNoticeTimer = null
+  }, 3000)
+}
+
 function showCards(cards: MagicCard[]) {
   candidates.value = cards
   // A name lookup identifies the card, not its exact physical printing.
   selected.value = cards.find((card) => card.match === 'visual') ?? (cards.length === 1 ? cards[0]! : null)
+  if (selected.value && manualSearch.value) manualSearch.value.open = false
+}
+
+function selectCandidate(card: MagicCard) {
+  selected.value = card
+  if (manualSearch.value) manualSearch.value.open = false
 }
 
 async function showMatches(cards: MagicCard[], canvas: HTMLCanvasElement | null, signal: AbortSignal) {
@@ -87,9 +131,134 @@ async function showMatches(cards: MagicCard[], canvas: HTMLCanvasElement | null,
   showCards(comparison.cards)
 }
 
+function goToBinder() {
+  liveCamera.value?.stop()
+  activePage.value = 'binder'
+}
+
+function goToScanner() {
+  activePage.value = 'scanner'
+}
+
+function restartScan() {
+  liveCamera.value?.stop()
+  activePage.value = 'scanner'
+  selected.value = null
+  candidates.value = []
+  captured.value = ''
+  lastCanvas = null
+  recognizedText.value = ''
+  manualName.value = ''
+  visualMessage.value = ''
+  error.value = ''
+  hasScanned.value = false
+  void liveCamera.value?.start()
+}
+
+function persistBinder(entries: BinderEntry[]): boolean {
+  try {
+    saveBinder(window.localStorage, entries)
+    binder.value = entries
+    return true
+  } catch (cause) {
+    error.value = cause instanceof Error ? `Não foi possível salvar o fichário: ${cause.message}` : 'Não foi possível salvar o fichário neste navegador.'
+    return false
+  }
+}
+
+function updateCardQuantity(quantity: number) {
+  cardQuantity.value = Number.isSafeInteger(quantity) ? Math.max(1, quantity) : 1
+}
+
+function openSaveDialog() {
+  if (!selected.value) return
+  saveQuantity.value = cardQuantity.value
+  saveDialogOpen.value = true
+}
+
+function editSaveQuantity(event: Event) {
+  const input = event.target as HTMLInputElement
+  const value = Number(input.value)
+  saveQuantity.value = value
+  if (Number.isSafeInteger(value) && value >= 1) {
+    cardQuantity.value = value
+  }
+}
+
+function saveSelectedCard(mode: BinderQuantityMode) {
+  if (!selected.value || !Number.isSafeInteger(saveQuantity.value) || saveQuantity.value < 1) return
+  try {
+    const { match: _match, visualSimilarity: _visualSimilarity, ...card } = selected.value
+    const updated = updateBinderQuantity(binder.value, card, saveQuantity.value, mode)
+    if (!persistBinder(updated)) return
+    const total = updated.find((entry) => entry.card.id === card.id)!.quantity
+    successMessage.value = `${card.printed_name ?? card.name} salvo no Fichário (${total} ${total === 1 ? 'cópia' : 'cópias'}).`
+    saveDialogOpen.value = false
+    activePage.value = 'scanner'
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Não foi possível salvar esta carta no fichário.'
+  }
+}
+
+function changeBinderQuantity(id: string, quantity: number) {
+  const entry = binder.value.find((item) => item.card.id === id)
+  if (!entry || !Number.isSafeInteger(quantity) || quantity < 1) return
+  try {
+    persistBinder(updateBinderQuantity(binder.value, entry.card, quantity, 'set'))
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Não foi possível atualizar a quantidade.'
+  }
+}
+
+function exportBinder() {
+  try {
+    const url = URL.createObjectURL(new Blob([serializeBinder(binder.value)], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'mtg-hub-fichario.txt'
+    link.click()
+    URL.revokeObjectURL(url)
+  } catch (cause) {
+    error.value = cause instanceof Error ? `Não foi possível exportar o fichário: ${cause.message}` : 'Não foi possível exportar o fichário.'
+  }
+}
+
+async function prepareBinderImport(file: File) {
+  binderBusy.value = true
+  error.value = ''
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error('O arquivo deve ter até 2 MB.')
+    const records = parseBinder(await file.text())
+    const cards = await lookupCardsByIds(records.map((record) => record.id), new AbortController().signal)
+    const byId = new Map(cards.map((card) => [card.id, card]))
+    importPreview.value = records.map((record) => {
+      const card = byId.get(record.id)
+      if (!card || card.name !== record.name) throw new Error(`O nome no arquivo não corresponde ao ID Scryfall de “${record.name}”.`)
+      return { card, quantity: record.quantity }
+    })
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Não foi possível importar o arquivo do fichário.'
+  } finally {
+    binderBusy.value = false
+  }
+}
+
+function applyBinderImport(mode: 'merge' | 'replace') {
+  if (!importPreview.value) return
+  try {
+    const updated = mode === 'merge' ? mergeBinder(binder.value, importPreview.value) : importPreview.value
+    if (!persistBinder(updated)) return
+    successMessage.value = `Fichário importado: ${updated.length} cartas e ${updated.reduce((sum, entry) => sum + entry.quantity, 0)} cópias.`
+    importPreview.value = null
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Não foi possível aplicar a importação.'
+  }
+}
+
 async function identify(canvas: HTMLCanvasElement) {
   const { signal, id, abort } = beginLookup()
   hasScanned.value = true
+  cardQuantity.value = 1
   recognizedText.value = ''
   manualName.value = ''
   status.value = 'Preparando a leitura da imagem…'
@@ -100,40 +269,86 @@ async function identify(canvas: HTMLCanvasElement) {
   try {
     const engine = await getWorker()
     signal.throwIfAborted()
-    const ratio = canvas.width / canvas.height
-    const passes = ratio > 0.6 && ratio < 0.85 ? [true, false] : [false]
+    status.value = 'Alinhando a carta para leitura…'
+    const ocrCanvas = await alignCardForOcr(canvas)
+    signal.throwIfAborted()
+    const { PSM } = await import('tesseract.js')
+    const regions = cardOcrRegions(ocrCanvas.width, ocrCanvas.height)
     const tried = new Set<string>()
     let approximateCards: MagicCard[] = []
-    for (const titleOnly of passes) {
-      status.value = 'Lendo o nome da carta…'
-      const { PSM } = await import('tesseract.js')
-      await engine.setParameters({ tessedit_pageseg_mode: titleOnly ? PSM.SINGLE_LINE : PSM.AUTO })
-      const result = await engine.recognize(prepareOcr(canvas, titleOnly))
-      signal.throwIfAborted()
-      recognizedText.value = result.data.text.trim()
-      if (result.data.confidence >= 45) {
-        const names = extractNames(result.data.text)
-        if (names[0]) manualName.value = names[0]
-        status.value = 'Procurando pelo nome no Scryfall…'
-        for (const name of names) {
-          if (tried.has(name)) continue
-          tried.add(name)
-          const cards = await lookupCards(name, signal)
-          signal.throwIfAborted()
-          if (cards.length && !cards.every((card) => card.match === 'approximate')) { await showMatches(cards, canvas, signal); return }
-          if (cards.length) approximateCards = cards
+    const recognizedFields: string[] = []
+    const searchNames = async (text: string, confidence: number) => {
+      if (confidence < 30) return false
+      const names = extractNames(text)
+      if (names[0] && !manualName.value) manualName.value = names[0]
+      status.value = 'Procurando pelo nome no Scryfall…'
+      for (const name of names) {
+        if (tried.has(name)) continue
+        tried.add(name)
+        const cards = await lookupCards(name, signal)
+        signal.throwIfAborted()
+        if (cards.length && !cards.every((card) => card.match === 'approximate')) {
+          await showMatches(cards, canvas, signal)
+          return true
         }
+        if (cards.length) approximateCards = cards
       }
+      return false
     }
-    const clues = extractCardClues(recognizedText.value)
+
+    status.value = 'Lendo nome, custo, tipo e regras…'
+    const nameRegion = regions.find((region) => region.field === 'name')!
+    await engine.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE })
+    const nameResult = await engine.recognize(prepareOcrField(ocrCanvas, nameRegion))
+    signal.throwIfAborted()
+    recognizedFields.push(nameResult.data.text.trim())
+    recognizedText.value = recognizedFields.filter(Boolean).join('\n')
+    if (await searchNames(nameResult.data.text, nameResult.data.confidence)) return
+
+    const fieldPasses = [
+      { field: 'mana', mode: PSM.SINGLE_LINE },
+      { field: 'type', mode: PSM.SINGLE_LINE },
+      { field: 'rules', mode: PSM.AUTO },
+      { field: 'stats', mode: PSM.SINGLE_LINE },
+    ] as const
+    for (const pass of fieldPasses) {
+      const region = regions.find((item) => item.field === pass.field)!
+      await engine.setParameters({ tessedit_pageseg_mode: pass.mode })
+      const result = await engine.recognize(prepareOcrField(ocrCanvas, region))
+      signal.throwIfAborted()
+      const text = result.data.text.trim()
+      if (text) recognizedFields.push(text)
+      recognizedText.value = recognizedFields.filter(Boolean).join('\n')
+    }
+
+    let clues = extractCardClues(recognizedText.value)
     if (clues.types.length || clues.manaCost || clues.rulesTerms.length >= 2) {
       status.value = 'Comparando custo, tipo e texto da carta…'
       const cards = await lookupCardsByClues(clues, signal)
       signal.throwIfAborted()
       if (cards.length) { await showMatches(cards, canvas, signal); return }
     }
+
+    status.value = 'Tentando ler a carta inteira…'
+    await engine.setParameters({ tessedit_pageseg_mode: PSM.AUTO })
+    const fullResult = await engine.recognize(prepareOcr(ocrCanvas, false))
+    signal.throwIfAborted()
+    const fullText = fullResult.data.text.trim()
+    if (fullText) {
+      recognizedFields.push(fullText)
+      recognizedText.value = recognizedFields.filter(Boolean).join('\n')
+      if (await searchNames(fullText, fullResult.data.confidence)) return
+
+      clues = extractCardClues(recognizedText.value)
+      if (clues.types.length || clues.manaCost || clues.rulesTerms.length >= 2) {
+        status.value = 'Comparando custo, tipo e texto da carta…'
+        const cards = await lookupCardsByClues(clues, signal)
+        signal.throwIfAborted()
+        if (cards.length) { await showMatches(cards, canvas, signal); return }
+      }
+    }
     if (approximateCards.length) { showCards(approximateCards); return }
-    error.value = 'Não consegui identificar a carta. Tente outra foto com o nome nítido ou corrija o nome abaixo.'
+    showIdentificationNotice('Não consegui identificar a carta. Tente outra foto com o nome nítido ou corrija o nome abaixo.')
   } catch (cause) {
     if (operation !== id || disposed) return
     if (signal.aborted) error.value = 'A leitura foi interrompida. Você pode tentar novamente ou buscar pelo nome.'
@@ -156,6 +371,11 @@ function acceptImage(canvas: HTMLCanvasElement) {
   captured.value = canvas.toDataURL('image/jpeg', 0.9)
   void identify(canvas)
 }
+
+onMounted(() => {
+  try { binder.value = loadBinder(window.localStorage) }
+  catch (cause) { error.value = cause instanceof Error ? cause.message : 'Não foi possível carregar o fichário salvo.' }
+})
 
 async function handleUpload(event: Event) {
   const input = event.target as HTMLInputElement
@@ -202,58 +422,105 @@ function cancelLookup() {
 
 onBeforeUnmount(() => {
   disposed = true
+  clearIdentificationNoticeTimer()
   cancelLookup()
   liveCamera.value?.stop()
 })
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'scanner-active': activePage === 'scanner' }">
     <header class="site-header">
       <a href="/" class="brand" aria-label="mtg.hub, início"><span class="brand-symbol"><Diamond :size="25" :stroke-width="1.5" /></span><span>mtg<span class="brand-dot">.</span>hub</span></a>
       <div class="header-divider"></div>
-      <div class="current-section"><ScanLine :size="16" /> Scanner</div>
+      <div class="current-section"><ScanLine v-if="activePage === 'scanner'" :size="16" /><BookOpen v-else :size="16" />{{ activePage === 'scanner' ? 'Scanner' : 'Fichário' }}</div>
+      <button class="header-nav" @click="activePage === 'scanner' ? goToBinder() : goToScanner()">{{ activePage === 'scanner' ? 'Fichário' : 'Voltar ao scanner' }}</button>
       <span class="version-label">PRIMEIRO CAPÍTULO <span>v0.1</span></span>
     </header>
 
     <main>
-      <section class="page-intro">
-        <div><div class="eyebrow"><span></span> SEU PRÓXIMO ACHADO COMEÇA AQUI</div><h1>Conheça cada carta<span>.</span></h1><p>Aponte a câmera. Descubra os detalhes. Simples assim.</p></div>
-        <span class="source-pill"><span class="source-orbit"></span> Catálogo Scryfall</span>
-      </section>
+      <div v-if="error" class="error-message" role="alert"><Info :size="19" /><p>{{ error }}</p><button aria-label="Fechar aviso" @click="error = ''"><X :size="17" /></button></div>
+      <div v-if="successMessage" class="success-message" role="status"><Check :size="17" /><p>{{ successMessage }}</p><button aria-label="Fechar aviso" @click="successMessage = ''"><X :size="17" /></button></div>
 
-      <div class="workspace-grid">
-        <section class="scanner-panel" aria-labelledby="scanner-title">
-          <div class="panel-heading"><div class="heading-with-icon"><ScanLine :size="18" /><h2 id="scanner-title">Scanner de cartas</h2></div><span class="small-badge">Uma carta por vez</span></div>
-
-          <LiveCamera ref="liveCamera" :busy="busy" :result-name="selected?.printed_name ?? selected?.name ?? ''" @capture="handleLiveCapture" @active="cameraActive = $event" @starting="cameraStarting = $event" @error="error = $event" />
-
-          <div class="scanner-controls">
-            <div class="automatic-mode" :class="{ enabled: cameraActive }"><ScanLine :size="21" /><div><strong>{{ cameraActive ? 'Detecção automática ativada' : 'Leitura automática pela câmera' }}</strong><p>{{ busy && captured ? 'Captura salva. Você já pode retirar a carta da câmera.' : cameraActive ? 'Mostre a carta e mantenha-a firme. Não precisa clicar.' : 'O contorno acompanha a carta e a captura começa sozinha.' }}</p></div></div>
-            <div class="secondary-actions"><button class="button secondary" :disabled="busy || cameraStarting" @click="upload?.click()"><ImagePlus :size="17" /> Enviar foto</button><span v-if="!cameraActive" class="upload-formats">JPG, PNG ou WebP · até 15 MB</span></div>
-            <input ref="upload" class="sr-only" type="file" accept="image/*" aria-label="Enviar foto de uma carta" @change="handleUpload" />
-          </div>
-
-          <div class="capture-tip"><Info :size="17" /><p>Uma boa luz faz toda a diferença. Deixe o nome visível e evite reflexos no plástico.</p></div>
+      <template v-if="activePage === 'scanner'">
+        <section class="page-intro">
+          <div><div class="eyebrow"><span></span> SEU PRÓXIMO ACHADO COMEÇA AQUI</div><h1>Conheça cada carta<span>.</span></h1><p>Aponte a câmera. Descubra os detalhes. Simples assim.</p></div>
+          <span class="source-pill"><span class="source-orbit"></span> Catálogo Scryfall</span>
         </section>
 
-        <CardDetails :card="selected" :captured="captured" :busy="busy" :status="status" :progress="progress" :error="error" :has-candidates="candidates.length > 1" :can-retry="Boolean(lastCanvas)" @retry="lastCanvas && identify(lastCanvas)" @cancel="cancelLookup" />
-      </div>
+        <div class="workspace-grid">
+          <section class="scanner-panel" aria-labelledby="scanner-title">
+            <div class="panel-heading"><div class="heading-with-icon"><ScanLine :size="18" /><h2 id="scanner-title">Scanner de cartas</h2></div><span class="small-badge">Uma carta por vez</span></div>
 
-      <div v-if="error" class="error-message" role="alert"><Info :size="19" /><p>{{ error }}</p><button aria-label="Fechar aviso" @click="error = ''"><X :size="17" /></button></div>
+            <LiveCamera ref="liveCamera" :busy="busy" :result-name="selected?.printed_name ?? selected?.name ?? ''" @capture="handleLiveCapture" @active="cameraActive = $event" @starting="cameraStarting = $event" @error="error = $event" @cancel="cancelLookup" />
 
-      <section v-if="candidates.length > 1" class="candidate-panel" aria-labelledby="candidate-title"><h2 id="candidate-title">Qual destas é a sua carta?</h2><p>{{ visualMessage || (candidates[0]?.match === 'clue' ? 'Comparamos as pistas visíveis da carta. Escolha a correspondência correta.' : 'O nome lido corresponde a mais de uma carta. Escolha para ver os detalhes.') }}</p><div class="candidate-list"><button v-for="card in candidates" :key="card.id" :class="{ active: selected?.id === card.id }" @click="selected = card"><Check v-if="selected?.id === card.id" :size="16" /><span>{{ card.printed_name ?? card.name }}</span><small v-if="card.visualSimilarity !== undefined">{{ Math.round(card.visualSimilarity * 100) }}% visual</small></button></div></section>
+            <div class="scanner-controls">
+              <div class="automatic-mode" :class="{ enabled: cameraActive }"><ScanLine :size="21" /><div><strong>{{ cameraActive ? 'Detecção automática ativada' : 'Leitura automática pela câmera' }}</strong><p v-if="busy && captured">Captura salva. Você já pode retirar a carta da câmera.</p><p v-else-if="!cameraActive">O contorno acompanha a carta e a captura começa sozinha.</p></div></div>
+              <div class="secondary-actions"><button class="button secondary" :disabled="busy || cameraStarting" @click="upload?.click()"><ImagePlus :size="17" /> Enviar foto</button><span v-if="!cameraActive" class="upload-formats">JPG, PNG ou WebP · até 15 MB</span></div>
+              <input ref="upload" class="sr-only" type="file" accept="image/*" aria-label="Enviar foto de uma carta" @change="handleUpload" />
+            </div>
 
-      <details class="manual-search" :open="hasScanned && !selected && !busy || undefined">
-        <summary><span><Search :size="17" /> Quer procurar pelo nome?</span><ChevronDown :size="17" /></summary>
-        <form @submit.prevent="searchByName"><label for="card-name">Nome da carta em português ou inglês</label><div class="search-row"><input id="card-name" v-model="manualName" maxlength="120" placeholder="Ex.: Raio ou Lightning Bolt" autocomplete="off" :disabled="busy" /><button class="button secondary" :disabled="busy || manualName.trim().length < 3"><Search :size="17" /> Buscar carta</button></div><p>Útil para conferir uma leitura ou quando a câmera não estiver disponível.</p></form>
-        <details v-if="recognizedText" class="ocr-text"><summary>Ver texto lido da imagem</summary><pre>{{ recognizedText }}</pre><button v-if="lastCanvas" class="button secondary" :disabled="busy" @click="identify(lastCanvas)">Tentar ler novamente</button></details>
-      </details>
+            <div class="capture-tip"><Info :size="17" /><p>Uma boa luz faz toda a diferença. Deixe o nome visível e evite reflexos no plástico.</p></div>
+          </section>
 
-      <div class="how-it-works"><div><span class="step-icon"><Camera :size="19" /></span><div><h3>Mostre sua carta</h3><p>O contorno aparece automaticamente.</p></div></div><div><span class="step-icon"><ScanLine :size="19" /></span><div><h3>Segure por um instante</h3><p>A leitura começa sem precisar clicar.</p></div></div><div><span class="step-icon"><Sparkles :size="19" /></span><div><h3>Explore os detalhes</h3><p>Imagem, habilidades e formatos.</p></div></div></div>
+          <CardDetails :card="selected" :captured="captured" :busy="busy" :status="status" :progress="progress" :error="error" :has-candidates="candidates.length > 1" :can-retry="Boolean(lastCanvas)" :quantity="cardQuantity" @retry="lastCanvas && identify(lastCanvas)" @restart-camera="restartScan" @cancel="cancelLookup" @quantity-change="updateCardQuantity" @save-to-binder="openSaveDialog" />
+        </div>
+
+        <section v-if="candidates.length > 1" class="candidate-panel" aria-labelledby="candidate-title"><h2 id="candidate-title">Qual destas é a sua carta?</h2><p>{{ visualMessage || (candidates[0]?.match === 'clue' ? 'Comparamos as pistas visíveis da carta. Escolha a correspondência correta.' : 'O nome lido corresponde a mais de uma carta. Escolha para ver os detalhes.') }}</p><div class="candidate-list"><button v-for="card in candidates" :key="card.id" :class="{ active: selected?.id === card.id }" @click="selectCandidate(card)"><Check v-if="selected?.id === card.id" :size="16" /><span>{{ card.printed_name ?? card.name }}</span><small v-if="card.visualSimilarity !== undefined">{{ Math.round(card.visualSimilarity * 100) }}% visual</small></button></div></section>
+
+        <details ref="manualSearch" class="manual-search" :open="hasScanned && !selected && !busy || undefined">
+          <summary><span><Search :size="17" /> Quer procurar pelo nome?</span><ChevronDown :size="17" /></summary>
+          <form @submit.prevent="searchByName"><label for="card-name">Nome da carta em português ou inglês</label><div class="search-row"><input id="card-name" v-model="manualName" maxlength="120" placeholder="Ex.: Raio ou Lightning Bolt" autocomplete="off" :disabled="busy" /><button class="button secondary" :disabled="busy || manualName.trim().length < 3"><Search :size="17" /> Buscar carta</button></div><p>Útil para conferir uma leitura ou quando a câmera não estiver disponível.</p></form>
+          <details v-if="recognizedText" class="ocr-text"><summary>Ver texto lido da imagem</summary><pre>{{ recognizedText }}</pre><button v-if="lastCanvas" class="button secondary" :disabled="busy" @click="identify(lastCanvas)">Tentar ler novamente</button></details>
+        </details>
+
+        <div class="how-it-works"><div><span class="step-icon"><Camera :size="19" /></span><div><h3>Mostre sua carta</h3><p>O contorno aparece automaticamente.</p></div></div><div><span class="step-icon"><ScanLine :size="19" /></span><div><h3>Segure por um instante</h3><p>A leitura começa sem precisar clicar.</p></div></div><div><span class="step-icon"><Sparkles :size="19" /></span><div><h3>Explore os detalhes</h3><p>Imagem, habilidades e formatos.</p></div></div></div>
+      </template>
+      <CardBinder v-else :entries="binder" :busy="binderBusy" @import-file="prepareBinderImport" @export-file="exportBinder" @quantity-change="changeBinderQuantity" @go-scanner="goToScanner" />
     </main>
 
     <footer><span class="footer-brand">mtg<span>.</span>hub</span><p>Feito para quem tem sempre mais uma carta para descobrir.</p><span class="privacy-note"><ShieldCheck :size="15" /> A foto é processada no seu navegador.</span></footer>
+
+    <Teleport to="body">
+      <div v-if="saveDialogOpen && selected" class="app-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="save-dialog-title" @click.self="saveDialogOpen = false" @keydown.esc.stop="saveDialogOpen = false">
+        <section class="app-modal">
+          <button class="app-modal-close" aria-label="Fechar" @click="saveDialogOpen = false"><X :size="20" /></button>
+          <p class="eyebrow"><span></span> FICHÁRIO</p>
+          <h2 id="save-dialog-title">Salvar {{ selected.printed_name ?? selected.name }}</h2>
+          <label for="save-quantity">Quantas cópias desta carta você tem?</label>
+          <input id="save-quantity" type="number" min="1" step="1" :value="saveQuantity || ''" @input="editSaveQuantity" />
+          <p v-if="existingBinderEntry" class="modal-quantity-note">Você já tem {{ existingBinderEntry.quantity }} {{ existingBinderEntry.quantity === 1 ? 'cópia' : 'cópias' }} registrada(s). Se adicionar {{ saveQuantity }}, ficará com {{ futureBinderQuantity }}.</p>
+          <div class="app-modal-actions">
+            <button class="button secondary" @click="saveDialogOpen = false">Cancelar</button>
+            <template v-if="existingBinderEntry">
+              <button class="button secondary" :disabled="!Number.isSafeInteger(saveQuantity) || saveQuantity < 1" @click="saveSelectedCard('set')">Definir como {{ saveQuantity }}</button>
+              <button class="button primary" :disabled="!Number.isSafeInteger(saveQuantity) || saveQuantity < 1" @click="saveSelectedCard('add')">Adicionar {{ saveQuantity }} (total {{ futureBinderQuantity }})</button>
+            </template>
+            <button v-else class="button primary" :disabled="!Number.isSafeInteger(saveQuantity) || saveQuantity < 1" @click="saveSelectedCard('set')">Salvar {{ saveQuantity }} no Fichário</button>
+          </div>
+        </section>
+      </div>
+
+      <div v-if="importPreview" class="app-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="import-dialog-title" @click.self="importPreview = null" @keydown.esc.stop="importPreview = null">
+        <section class="app-modal">
+          <button class="app-modal-close" aria-label="Fechar" @click="importPreview = null"><X :size="20" /></button>
+          <p class="eyebrow"><span></span> IMPORTAÇÃO</p>
+          <h2 id="import-dialog-title">Importar fichário?</h2>
+          <p class="modal-quantity-note">O arquivo contém {{ importPreview.length }} cartas e {{ importCopyCount }} cópias. {{ importExistingCount ? `Já existem ${importExistingCount} cópias dessas cartas neste fichário.` : 'Nenhuma carta do arquivo está salva neste fichário.' }}</p>
+          <div class="app-modal-actions">
+            <button class="button secondary" @click="importPreview = null">Cancelar</button>
+            <button class="button secondary" @click="applyBinderImport('replace')">Substituir fichário</button>
+            <button class="button primary" @click="applyBinderImport('merge')">Somar quantidades</button>
+          </div>
+        </section>
+      </div>
+    </Teleport>
+    <Transition name="identification-notice">
+      <div v-if="identificationNotice" class="identification-notice" role="status" aria-live="polite">
+        <Info :size="16" />
+        <span>{{ identificationNotice }}</span>
+      </div>
+    </Transition>
   </div>
 </template>
 

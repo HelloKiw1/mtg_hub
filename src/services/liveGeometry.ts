@@ -19,6 +19,21 @@ export function cornerDistance(a: Quad, b: Quad): number {
   return a.reduce((sum, point, i) => sum + Math.hypot(point.x - b[i]!.x, point.y - b[i]!.y), 0) / 4
 }
 
+export function findCardAtPoint(cards: CardDetection[], point: Point): CardDetection | null {
+  const containing = cards.filter(({ corners }) => {
+    let inside = false
+    for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+      const current = corners[i]!
+      const previous = corners[j]!
+      const crosses = (current.y > point.y) !== (previous.y > point.y) &&
+        point.x < (previous.x - current.x) * (point.y - current.y) / (previous.y - current.y) + current.x
+      if (crosses) inside = !inside
+    }
+    return inside
+  })
+  return containing.sort((a, b) => a.area - b.area)[0] ?? null
+}
+
 // Separate stability, disappearance and retry state from the camera/OCR lifecycle.
 export class LiveScanGate {
   state: ScanState = 'searching'

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cameraCrop } from './image'
-import { extractCardClues, extractNames, lookupCards, lookupCardsByClues, similarName } from './scryfall'
+import { applyMtgTranslationGlossary, extractCardClues, extractNames, lookupCards, lookupCardsByClues, lookupCardsByIds, lookupPortugueseCard, similarName, translateCardToPortuguese } from './scryfall'
+import type { MagicCard } from '../types'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -100,5 +101,80 @@ describe('Scryfall lookup', () => {
     controller.abort()
     await expect(lookupCards('Cancelled card', controller.signal)).rejects.toThrow()
     expect(fetcher).not.toHaveBeenCalled()
+  })
+  it('resolves imported cards by Scryfall ID using the collection endpoint', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [{ id: 'card-1', name: 'Lightning Bolt' }] })))
+    vi.stubGlobal('fetch', fetcher)
+
+    expect(await lookupCardsByIds(['card-1'], new AbortController().signal)).toEqual([{ id: 'card-1', name: 'Lightning Bolt' }])
+    expect(fetcher.mock.calls[0]![0]).toContain('/cards/collection')
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ identifiers: [{ id: 'card-1' }] }),
+    })
+  })
+  it('looks up the Portuguese printing for the same Oracle card', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [{
+      id: 'translated-card',
+      oracle_id: 'translation-test-oracle-id',
+      lang: 'pt',
+      name: 'Relâmpago',
+      printed_text: 'Relâmpago causa 3 pontos de dano a qualquer alvo.',
+    }] })))
+    vi.stubGlobal('fetch', fetcher)
+    const card = {
+      id: 'english-card',
+      oracle_id: 'translation-test-oracle-id',
+      name: 'Lightning Bolt',
+      lang: 'en',
+      set: 'lea',
+      set_name: 'Limited Edition Alpha',
+      collector_number: '161',
+      rarity: 'common',
+      scryfall_uri: 'https://scryfall.com/card/lea/161/lightning-bolt',
+    } satisfies MagicCard
+    const translated = await lookupPortugueseCard(card, new AbortController().signal)
+    expect(translated.name).toBe('Relâmpago')
+    expect(new URL(fetcher.mock.calls[0]![0]).searchParams.get('q')).toContain('oracleid:translation-test-oracle-id lang:pt')
+  })
+  it('automatically translates with MTG terminology when Scryfall has no Portuguese printing', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response('', { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: 'Relâmpago' } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: 'Mágica Instantânea' } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: 'Vire a criatura alvo. Anule o feitiço alvo. ZZZMTGMANA0ZZZ' } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: 'A cidade nunca dorme.' } })))
+    vi.stubGlobal('fetch', fetcher)
+    const card = {
+      id: 'automatic-translation-card',
+      oracle_id: 'automatic-translation-oracle-id',
+      name: 'Lightning Bolt',
+      lang: 'en',
+      set: 'lea',
+      set_name: 'Limited Edition Alpha',
+      collector_number: '161',
+      rarity: 'common',
+      scryfall_uri: 'https://scryfall.com/card/lea/161/lightning-bolt',
+      mana_cost: '{R}',
+      type_line: 'Instant',
+      oracle_text: 'Tap target creature. Counter target spell. {T}',
+      flavor_text: 'The city never sleeps.',
+    } satisfies MagicCard
+
+    const result = await translateCardToPortuguese(card, new AbortController().signal)
+    expect(result.automatic).toBe(true)
+    expect(result.card.name).toBe('Relâmpago')
+    expect(result.card.oracle_text).toBe('Vire a criatura alvo. Anule a mágica alvo. {T}')
+    expect(result.card.flavor_text).toBe('A cidade nunca dorme.')
+    expect(new URL(fetcher.mock.calls[1]![0]).searchParams.get('langpair')).toBe('en|pt-BR')
+  })
+  it('maps library, spell, and tap translations to MTG wording', () => {
+    expect(applyMtgTranslationGlossary('Toque na criatura alvo. Procure uma carta na sua biblioteca e anule o feitiço alvo.'))
+      .toBe('Vire a criatura alvo. Procure uma carta no seu grimório e anule a mágica alvo.')
+  })
+  it('rejects imports when a Scryfall ID is unavailable', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [], not_found: [{ id: 'missing' }] })))
+    vi.stubGlobal('fetch', fetcher)
+    await expect(lookupCardsByIds(['missing'], new AbortController().signal)).rejects.toThrow('não foram encontradas')
   })
 })

@@ -6,6 +6,7 @@ export interface CardFace {
   printed_type_line?: string
   oracle_text?: string
   printed_text?: string
+  flavor_text?: string
   power?: string
   toughness?: string
   loyalty?: string
@@ -16,6 +17,7 @@ export interface MagicCard extends CardFace {
   match?: 'exact' | 'approximate' | 'clue' | 'visual'
   visualSimilarity?: number
   id: string
+  oracle_id?: string
   lang: string
   set: string
   set_name: string

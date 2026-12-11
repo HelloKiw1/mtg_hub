@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LiveScanGate, orderCorners } from './liveGeometry'
+import { findCardAtPoint, LiveScanGate, orderCorners } from './liveGeometry'
 import type { CardDetection, Quad } from './liveGeometry'
 
 const corners: Quad = [{ x: .2, y: .1 }, { x: .5, y: .1 }, { x: .5, y: .7 }, { x: .2, y: .7 }]
@@ -64,4 +64,16 @@ describe('live scan scheduling', () => {
 
 it('orders contour corners for perspective correction', () => {
   expect(orderCorners([corners[2], corners[0], corners[3], corners[1]])).toEqual(corners)
+})
+
+describe('manual card selection', () => {
+  it('selects the smallest detected card containing the clicked point', () => {
+    const larger = card()
+    const smaller = { ...card(), corners: [{ x: .3, y: .2 }, { x: .4, y: .2 }, { x: .4, y: .5 }, { x: .3, y: .5 }] as Quad, area: .03 }
+    expect(findCardAtPoint([larger, smaller], { x: .35, y: .35 })).toBe(smaller)
+  })
+
+  it('does not select a card when the clicked point is outside its outline', () => {
+    expect(findCardAtPoint([card()], { x: .8, y: .8 })).toBeNull()
+  })
 })
