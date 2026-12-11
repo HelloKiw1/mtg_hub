@@ -1,0 +1,1271 @@
+{
+  "coordinateSpace": {
+    "width": 640,
+    "height": 360
+  },
+  "annotation": "Outer card corners marked visually in camera photos; clipped photographs are excluded from full-outline metrics.",
+  "images": [
+    {
+      "file": "Aerial Doombot_total.jpg",
+      "corners": null,
+      "clipped": true
+    },
+    {
+      "file": "Agents of S.H.I.E.L.D_total.jpg",
+      "corners": null,
+      "clipped": true
+    },
+    {
+      "file": "Ant-Man's Army_total.jpg",
+      "corners": [
+        [
+          170,
+          41
+        ],
+        [
+          395,
+          49
+        ],
+        [
+          384,
+          348
+        ],
+        [
+          169,
+          355
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Atlantis Attacks_total.jpg",
+      "corners": [
+        [
+          267,
+          51
+        ],
+        [
+          469,
+          40
+        ],
+        [
+          485,
+          332
+        ],
+        [
+          282,
+          341
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Auramancer_total (2).jpg",
+      "corners": [
+        [
+          226,
+          53
+        ],
+        [
+          414,
+          44
+        ],
+        [
+          441,
+          305
+        ],
+        [
+          247,
+          324
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Auramancer_total.jpg",
+      "corners": [
+        [
+          230,
+          3
+        ],
+        [
+          452,
+          20
+        ],
+        [
+          444,
+          328
+        ],
+        [
+          220,
+          326
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Avengers Tower_total.jpg",
+      "corners": [
+        [
+          302,
+          25
+        ],
+        [
+          535,
+          29
+        ],
+        [
+          524,
+          349
+        ],
+        [
+          300,
+          347
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Beast, Erudite Aerialist_total.jpg",
+      "corners": [
+        [
+          264,
+          17
+        ],
+        [
+          493,
+          4
+        ],
+        [
+          495,
+          331
+        ],
+        [
+          265,
+          317
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Blazing Crescendo_total.jpg",
+      "corners": [
+        [
+          328,
+          36
+        ],
+        [
+          563,
+          9
+        ],
+        [
+          570,
+          352
+        ],
+        [
+          335,
+          339
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Call Damage Control_total (2).jpg",
+      "corners": [
+        [
+          263,
+          25
+        ],
+        [
+          470,
+          36
+        ],
+        [
+          465,
+          326
+        ],
+        [
+          259,
+          333
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Call Damage Control_total.jpg",
+      "corners": [
+        [
+          161,
+          57
+        ],
+        [
+          370,
+          68
+        ],
+        [
+          350,
+          341
+        ],
+        [
+          152,
+          339
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Cancelar_total (2).jpg",
+      "corners": [
+        [
+          295,
+          68
+        ],
+        [
+          499,
+          76
+        ],
+        [
+          486,
+          355
+        ],
+        [
+          286,
+          351
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Cancelar_total.jpg",
+      "corners": [
+        [
+          344,
+          61
+        ],
+        [
+          545,
+          65
+        ],
+        [
+          546,
+          338
+        ],
+        [
+          347,
+          353
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Capelã do Raiar do Dia_total.jpg",
+      "corners": null,
+      "clipped": true
+    },
+    {
+      "file": "Captain Mar-Vell, Space-Born_total.jpg",
+      "corners": [
+        [
+          218,
+          18
+        ],
+        [
+          429,
+          4
+        ],
+        [
+          416,
+          331
+        ],
+        [
+          199,
+          309
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Cervo Estelocórneo_total.jpg",
+      "corners": [
+        [
+          289,
+          34
+        ],
+        [
+          509,
+          40
+        ],
+        [
+          496,
+          350
+        ],
+        [
+          278,
+          340
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Crimson Operative_total.jpg",
+      "corners": [
+        [
+          348,
+          22
+        ],
+        [
+          551,
+          23
+        ],
+        [
+          556,
+          313
+        ],
+        [
+          359,
+          344
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Darl Deed_total.jpg",
+      "corners": [
+        [
+          247,
+          47
+        ],
+        [
+          452,
+          49
+        ],
+        [
+          440,
+          329
+        ],
+        [
+          245,
+          322
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Dependable Quinjet_total.jpg",
+      "corners": [
+        [
+          287,
+          61
+        ],
+        [
+          491,
+          61
+        ],
+        [
+          497,
+          338
+        ],
+        [
+          297,
+          359
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Evil's Thrall_total.jpg",
+      "corners": [
+        [
+          304,
+          23
+        ],
+        [
+          533,
+          20
+        ],
+        [
+          530,
+          357
+        ],
+        [
+          294,
+          340
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Falcon, Winged Worder_total.jpg",
+      "corners": [
+        [
+          314,
+          46
+        ],
+        [
+          530,
+          28
+        ],
+        [
+          549,
+          337
+        ],
+        [
+          326,
+          338
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Forest_total (2).jpg",
+      "corners": [
+        [
+          306,
+          37
+        ],
+        [
+          520,
+          43
+        ],
+        [
+          513,
+          333
+        ],
+        [
+          305,
+          335
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Forest_total (3).jpg",
+      "corners": [
+        [
+          307,
+          47
+        ],
+        [
+          514,
+          54
+        ],
+        [
+          518,
+          341
+        ],
+        [
+          309,
+          355
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Forest_total.jpg",
+      "corners": [
+        [
+          260,
+          20
+        ],
+        [
+          487,
+          26
+        ],
+        [
+          485,
+          327
+        ],
+        [
+          261,
+          347
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Giant Growth_total.jpg",
+      "corners": [
+        [
+          352,
+          37
+        ],
+        [
+          551,
+          49
+        ],
+        [
+          546,
+          318
+        ],
+        [
+          347,
+          330
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Go Nuts!_total.jpg",
+      "corners": null,
+      "clipped": true
+    },
+    {
+      "file": "H.E.R.B.I.E Scout Unit_total.jpg",
+      "corners": [
+        [
+          283,
+          20
+        ],
+        [
+          521,
+          15
+        ],
+        [
+          526,
+          347
+        ],
+        [
+          282,
+          348
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "HULK SMASH!_total.jpg",
+      "corners": null,
+      "clipped": true
+    },
+    {
+      "file": "Hawkeye's Bow_total.jpg",
+      "corners": [
+        [
+          220,
+          51
+        ],
+        [
+          431,
+          31
+        ],
+        [
+          446,
+          328
+        ],
+        [
+          236,
+          342
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Hero in Training_total.jpg",
+      "corners": [
+        [
+          337,
+          49
+        ],
+        [
+          564,
+          50
+        ],
+        [
+          550,
+          360
+        ],
+        [
+          335,
+          347
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Hire a Crew_total.jpg",
+      "corners": [
+        [
+          314,
+          65
+        ],
+        [
+          509,
+          62
+        ],
+        [
+          515,
+          344
+        ],
+        [
+          321,
+          357
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Hydraulic Helper_total.jpg",
+      "corners": [
+        [
+          320,
+          66
+        ],
+        [
+          527,
+          69
+        ],
+        [
+          529,
+          350
+        ],
+        [
+          327,
+          360
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Iron Lad, Diverging Destiny_total (2).jpg",
+      "corners": [
+        [
+          236,
+          31
+        ],
+        [
+          468,
+          35
+        ],
+        [
+          456,
+          343
+        ],
+        [
+          238,
+          344
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Iron Lad, Diverging Destiny_total.jpg",
+      "corners": [
+        [
+          171,
+          56
+        ],
+        [
+          371,
+          60
+        ],
+        [
+          364,
+          335
+        ],
+        [
+          168,
+          331
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Iron man, Master of Machines_total.jpg",
+      "corners": [
+        [
+          213,
+          11
+        ],
+        [
+          444,
+          19
+        ],
+        [
+          422,
+          342
+        ],
+        [
+          196,
+          335
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Kang, Temporal Tyrant_total.jpg",
+      "corners": [
+        [
+          250,
+          49
+        ],
+        [
+          466,
+          31
+        ],
+        [
+          469,
+          355
+        ],
+        [
+          247,
+          343
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Kree Sentinel_total.jpg",
+      "corners": [
+        [
+          303,
+          25
+        ],
+        [
+          530,
+          32
+        ],
+        [
+          536,
+          351
+        ],
+        [
+          305,
+          357
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Lightning Strike_total.jpg",
+      "corners": [
+        [
+          184,
+          29
+        ],
+        [
+          426,
+          28
+        ],
+        [
+          426,
+          355
+        ],
+        [
+          184,
+          359
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Misy Knight, Hero for Hire_total.jpg",
+      "corners": [
+        [
+          213,
+          45
+        ],
+        [
+          443,
+          20
+        ],
+        [
+          448,
+          350
+        ],
+        [
+          229,
+          341
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Moon Girl and Devil Dinosaur_total.jpg",
+      "corners": [
+        [
+          304,
+          27
+        ],
+        [
+          548,
+          32
+        ],
+        [
+          522,
+          360
+        ],
+        [
+          285,
+          339
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Powerful Broker_total.jpg",
+      "corners": [
+        [
+          242,
+          23
+        ],
+        [
+          457,
+          35
+        ],
+        [
+          449,
+          330
+        ],
+        [
+          236,
+          327
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Rapid Rescue_total.jpg",
+      "corners": [
+        [
+          226,
+          37
+        ],
+        [
+          449,
+          38
+        ],
+        [
+          449,
+          350
+        ],
+        [
+          226,
+          350
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Repulsor Blast_total.jpg",
+      "corners": [
+        [
+          135,
+          51
+        ],
+        [
+          338,
+          23
+        ],
+        [
+          358,
+          354
+        ],
+        [
+          149,
+          350
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Restorative Technique_total.jpg",
+      "corners": [
+        [
+          291,
+          72
+        ],
+        [
+          502,
+          57
+        ],
+        [
+          509,
+          358
+        ],
+        [
+          293,
+          354
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Robot Domination_total.jpg",
+      "corners": [
+        [
+          227,
+          38
+        ],
+        [
+          435,
+          30
+        ],
+        [
+          449,
+          337
+        ],
+        [
+          226,
+          334
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "S.H.I.E.L.D. Deployment Drone_total.jpg",
+      "corners": [
+        [
+          236,
+          57
+        ],
+        [
+          448,
+          40
+        ],
+        [
+          462,
+          334
+        ],
+        [
+          248,
+          347
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "She-Hulk, Jade Defender_total.jpg",
+      "corners": [
+        [
+          228,
+          45
+        ],
+        [
+          425,
+          51
+        ],
+        [
+          422,
+          344
+        ],
+        [
+          217,
+          340
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Sibila_total.jpg",
+      "corners": [
+        [
+          299,
+          43
+        ],
+        [
+          479,
+          35
+        ],
+        [
+          490,
+          287
+        ],
+        [
+          306,
+          298
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Super Speed_total (2).jpg",
+      "corners": [
+        [
+          322,
+          30
+        ],
+        [
+          554,
+          20
+        ],
+        [
+          565,
+          336
+        ],
+        [
+          341,
+          350
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Super Speed_total.jpg",
+      "corners": [
+        [
+          374,
+          62
+        ],
+        [
+          572,
+          61
+        ],
+        [
+          565,
+          337
+        ],
+        [
+          375,
+          342
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Super Suit_total.jpg",
+      "corners": [
+        [
+          297,
+          31
+        ],
+        [
+          485,
+          39
+        ],
+        [
+          467,
+          297
+        ],
+        [
+          287,
+          284
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Take Up the Shield_total.jpg",
+      "corners": [
+        [
+          290,
+          15
+        ],
+        [
+          515,
+          7
+        ],
+        [
+          515,
+          341
+        ],
+        [
+          285,
+          337
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Team Tatics_total.jpg",
+      "corners": [
+        [
+          300,
+          44
+        ],
+        [
+          516,
+          34
+        ],
+        [
+          515,
+          323
+        ],
+        [
+          317,
+          334
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "The Coming of Galactus_total.jpg",
+      "corners": [
+        [
+          113,
+          42
+        ],
+        [
+          325,
+          53
+        ],
+        [
+          310,
+          348
+        ],
+        [
+          102,
+          332
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Trickster's Stratagem_total.jpg",
+      "corners": [
+        [
+          316,
+          22
+        ],
+        [
+          552,
+          3
+        ],
+        [
+          574,
+          323
+        ],
+        [
+          329,
+          331
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Undercover Skrull_total.jpg",
+      "corners": [
+        [
+          373,
+          16
+        ],
+        [
+          588,
+          31
+        ],
+        [
+          560,
+          339
+        ],
+        [
+          353,
+          307
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Visions of Villainy_total.jpg",
+      "corners": [
+        [
+          224,
+          28
+        ],
+        [
+          413,
+          59
+        ],
+        [
+          390,
+          317
+        ],
+        [
+          196,
+          314
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Wakanda Royal Guard_total.jpg",
+      "corners": null,
+      "clipped": true
+    },
+    {
+      "file": "We Say Thee Nay!_total (2).jpg",
+      "corners": [
+        [
+          163,
+          26
+        ],
+        [
+          403,
+          26
+        ],
+        [
+          411,
+          358
+        ],
+        [
+          175,
+          360
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "We Say Thee Nay!_total.jpg",
+      "corners": [
+        [
+          268,
+          6
+        ],
+        [
+          500,
+          7
+        ],
+        [
+          477,
+          342
+        ],
+        [
+          252,
+          311
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "Wiccan, Rising Magician_total.jpg",
+      "corners": [
+        [
+          338,
+          26
+        ],
+        [
+          550,
+          42
+        ],
+        [
+          535,
+          349
+        ],
+        [
+          323,
+          332
+        ]
+      ],
+      "clipped": false
+    },
+    {
+      "file": "ttuma, Atlantean Warlord_total.jpg",
+      "corners": [
+        [
+          321,
+          26
+        ],
+        [
+          550,
+          28
+        ],
+        [
+          538,
+          349
+        ],
+        [
+          317,
+          337
+        ]
+      ],
+      "clipped": false
+    }
+  ]
+}

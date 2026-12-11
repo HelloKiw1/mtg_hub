@@ -7,7 +7,11 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "vitest run"
+    "test": "vitest run",
+    "benchmark:ocr": "node scripts/benchmark-ocr.mjs",
+    "benchmark:title-position": "node scripts/benchmark-title-position.mjs",
+    "benchmark:detection": "node scripts/benchmark-detection.mjs",
+    "benchmark:impostors": "node scripts/benchmark-impostors.mjs"
   },
   "dependencies": {
     "@lucide/vue": "^1.89.0",
@@ -16,6 +20,7 @@
     "vue": "^3.5.47"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@types/node": "^24.19.4",
     "@vitejs/plugin-vue": "^6.1.1",
     "typescript": "^6.0.3",

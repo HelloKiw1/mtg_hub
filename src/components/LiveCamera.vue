@@ -2,14 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Aperture, Camera, CameraOff, Check, LoaderCircle } from '@lucide/vue'
 import { cameraCrop } from '../services/image'
-import { cornerDistance, findCardAtPoint, LiveScanGate } from '../services/liveGeometry'
+import { cornerDistance, findCardAtPoint, LiveCardTracker, LiveScanGate } from '../services/liveGeometry'
 import type { CardDetection, Point, Quad, ScanState } from '../services/liveGeometry'
 import type { PixelFrame } from '../services/cardVision'
 import { VisionClient } from '../services/visionClient'
 
 const props = defineProps<{ busy: boolean; resultName: string }>()
 const emit = defineEmits<{
-  capture: [canvas: HTMLCanvasElement]
+  capture: [canvas: HTMLCanvasElement, total: HTMLCanvasElement]
   active: [active: boolean]
   starting: [starting: boolean]
   error: [message: string]
@@ -30,6 +30,7 @@ const manualPreview = ref<HTMLImageElement | null>(null)
 const dragStart = ref<Point | null>(null)
 const dragEnd = ref<Point | null>(null)
 const gate = new LiveScanGate()
+const tracker = new LiveCardTracker()
 let stream: MediaStream | null = null
 let vision: VisionClient | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -39,6 +40,7 @@ let currentToken: number | null = null
 let pendingResult = false
 let manualOperation = 0
 let manualCanvas: HTMLCanvasElement | null = null
+let manualTotal: HTMLCanvasElement | null = null
 let manualFrame: PixelFrame | null = null
 let destroyed = false
 const frameCanvas = document.createElement('canvas')
@@ -51,7 +53,11 @@ const liveMessage = computed(() => {
   if (scanState.value === 'identified') return 'Carta identificada. Mostre a próxima.'
   if (scanState.value === 'retry') return 'Ajuste a luz ou aproxime a carta. Vamos tentar novamente.'
   if (scanState.value === 'paused') return 'Mostre outra carta ou retire esta por um instante.'
-  if (currentCorners.value) return 'Carta detectada. Mantenha-a firme por um instante.'
+  if (currentCorners.value) {
+    const tracked = detections.value[0]
+    if (tracked?.tracking !== 'optical-flow') return 'Carta localizada. Iniciando acompanhamento…'
+    return tracked.inferredCorner !== undefined ? 'Acompanhando o movimento. Amarelo indica canto estimado.' : 'Acompanhando o movimento da carta…'
+  }
   return 'Mostre a carta inteira, na vertical, para a câmera.'
 })
 const badgePosition = computed(() => {
@@ -109,6 +115,7 @@ function stop() {
   detections.value = []
   currentCorners.value = null
   gate.reset()
+  tracker.reset()
   scanState.value = gate.state
   emit('active', false)
   emit('starting', false)
@@ -138,6 +145,7 @@ function pauseCameraForManualSelection() {
   detections.value = []
   currentCorners.value = null
   gate.reset()
+  tracker.reset()
   scanState.value = gate.state
   emit('active', false)
   emit('starting', false)
@@ -145,15 +153,16 @@ function pauseCameraForManualSelection() {
 
 function beginManualCapture() {
   if (!active.value || !detectorReady.value || !vision) return
-  const frame = getFrame(1920)
-  if (!frame) {
+  const snapshot = getSnapshot()
+  if (!snapshot) {
     emit('error', 'Não foi possível capturar o vídeo. Tente novamente ou envie uma foto.')
     return
   }
   emit('error', '')
   if (props.busy) emit('cancel')
-  manualFrame = frame
-  manualCanvas = frameToCanvas(frame)
+  manualTotal = snapshot.total
+  manualFrame = snapshot.frame
+  manualCanvas = frameToCanvas(snapshot.frame)
   manualPreviewUrl.value = manualCanvas.toDataURL('image/jpeg', 0.92)
   manualSelectionError.value = ''
   dragStart.value = null
@@ -217,12 +226,15 @@ function clearManualSelection() {
   dragStart.value = null
   dragEnd.value = null
   manualCanvas = null
+  manualTotal = null
   manualFrame = null
 }
 
 function submitManualCapture(canvas: HTMLCanvasElement) {
+  const total = manualTotal
+  if (!total) return
   clearManualSelection()
-  emit('capture', canvas)
+  emit('capture', canvas, total)
 }
 
 function cropManualRegion(start: Point, end: Point) {
@@ -346,7 +358,29 @@ function getFrame(maxWidth: number): PixelFrame | null {
   return { width: image.width, height: image.height, data: image.data }
 }
 
-function schedule(session: number, delay = 125) {
+function getSnapshot(): { total: HTMLCanvasElement; frame: PixelFrame } | null {
+  const source = video.value
+  if (!source?.videoWidth || source.readyState < 2) return null
+  const bounds = source.getBoundingClientRect()
+  if (!bounds.width || !bounds.height) return null
+  // Freeze the entire sensor image once. The selection and full photo must
+  // share this exact frame, even if the hand moves while rectification runs.
+  const total = document.createElement('canvas')
+  total.width = source.videoWidth
+  total.height = source.videoHeight
+  total.getContext('2d')!.drawImage(source, 0, 0)
+  const rect = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }
+  const crop = cameraCrop(total.width, total.height, rect, rect)
+  const visible = document.createElement('canvas')
+  visible.width = Math.max(1, Math.round(crop.width))
+  visible.height = Math.max(1, Math.round(crop.height))
+  const visibleContext = visible.getContext('2d', { willReadFrequently: true })!
+  visibleContext.drawImage(total, crop.x, crop.y, crop.width, crop.height, 0, 0, visible.width, visible.height)
+  const pixels = visibleContext.getImageData(0, 0, visible.width, visible.height)
+  return { total, frame: { width: pixels.width, height: pixels.height, data: pixels.data } }
+}
+
+function schedule(session: number, delay = 16) {
   if (generation !== session || !active.value) return
   timer = setTimeout(() => { void detect(session) }, delay)
 }
@@ -357,29 +391,30 @@ async function detect(session: number) {
   try {
     const frame = getFrame(640)
     if (!frame) { schedule(session); return }
-    const cards = await client.detect(frame)
+    const cards = await client.detect(frame, true)
     if (generation !== session) return
-    detections.value = cards
-    const previous = currentCorners.value
-    const primary = (previous ? cards.find((card) => cornerDistance(previous, card.corners) < 0.12) : null) ?? cards[0] ?? null
-    currentCorners.value = primary?.corners ?? null
-    const decision = gate.observe(primary, performance.now(), !props.busy && !document.hidden)
+    const now = performance.now()
+    const primary = tracker.update(cards, now)
+    const tracked = primary
+    currentCorners.value = tracked?.corners ?? null
+    detections.value = tracked ? [tracked, ...cards.filter((card) => card !== tracker.observed)] : cards
+    const decision = gate.observe(primary, now, !props.busy && !document.hidden && !tracker.moving)
     if (decision.lost) invalidate()
     scanState.value = gate.state
     if (decision.scan && primary) {
       invalidate()
       const token = ++sequence
       currentToken = token
-      const fullFrame = getFrame(1920)
-      if (fullFrame) {
-        const rectified = await client.rectify(fullFrame, primary.corners)
+      const snapshot = getSnapshot()
+      if (snapshot) {
+        const rectified = await client.rectify(snapshot.frame, primary.corners)
         if (generation !== session || currentToken !== token) return
         const canvas = document.createElement('canvas')
         canvas.width = rectified.width
         canvas.height = rectified.height
         canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rectified.data), rectified.width, rectified.height), 0, 0)
         pendingResult = true
-        emit('capture', canvas)
+        emit('capture', canvas, snapshot.total)
       } else gate.finish(false, performance.now())
     }
     schedule(session)
@@ -433,7 +468,12 @@ onBeforeUnmount(() => { destroyed = true; stop() })
     </div>
 
     <template v-else>
-      <svg class="card-outlines" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><polygon v-for="(card, index) in detections" :key="index" :points="outline(card)" :class="{ primary: isPrimary(card), reading: isPrimary(card) && scanState === 'reading', identified: isPrimary(card) && scanState === 'identified' }" vector-effect="non-scaling-stroke" /></svg>
+      <svg class="card-outlines" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+        <g v-for="(card, index) in detections" :key="index">
+          <polygon :points="outline(card)" :class="{ primary: isPrimary(card), reading: isPrimary(card) && scanState === 'reading', identified: isPrimary(card) && scanState === 'identified' }" vector-effect="non-scaling-stroke" />
+          <circle v-for="(point, corner) in card.corners" :key="corner" :cx="point.x * 1000" :cy="point.y * 1000" r="7" class="card-corner" :class="{ estimated: card.inferredCorner === corner || card.inferredCorners?.some(index => index === corner) }" vector-effect="non-scaling-stroke" />
+        </g>
+      </svg>
       <span class="live-label"><span></span> Scanner automático</span>
       <button class="stop-camera" title="Desligar câmera" aria-label="Desligar câmera" @click="stop"><CameraOff :size="18" /></button>
       <button class="manual-capture-button" :disabled="!detectorReady" aria-label="Capturar e escolher" title="Capturar e escolher" @click.stop="beginManualCapture"><Camera :size="16" /></button>

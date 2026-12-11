@@ -1,38 +1,58 @@
-import { VisionClient } from './visionClient'
+import { VisionClient } from './visionClient.ts'
+import { cleanTitlePixels, locateTitleBand, normalizeOcrPixels } from './ocrPixels.ts'
+import type { OcrContrast } from './ocrPixels.ts'
 
 export interface Rect { x: number; y: number; width: number; height: number }
 export interface CardOcrRegion extends Rect { field: 'name' | 'mana' | 'type' | 'rules' | 'stats' }
 
 export function cardOcrRegions(width: number, height: number): CardOcrRegion[] {
   return [
-    { field: 'name', x: width * 0.045, y: height * 0.025, width: width * 0.91, height: height * 0.085 },
+    { field: 'name', x: width * 0.025, y: height * 0.028, width: width * 0.95, height: height * 0.042 },
     { field: 'mana', x: width * 0.69, y: height * 0.025, width: width * 0.27, height: height * 0.085 },
-    { field: 'type', x: width * 0.045, y: height * 0.51, width: width * 0.91, height: height * 0.07 },
-    { field: 'rules', x: width * 0.045, y: height * 0.585, width: width * 0.91, height: height * 0.28 },
-    { field: 'stats', x: width * 0.72, y: height * 0.84, width: width * 0.24, height: height * 0.105 },
+    { field: 'type', x: width * 0.025, y: height * 0.56, width: width * 0.89, height: height * 0.062 },
+    { field: 'rules', x: width * 0.025, y: height * 0.635, width: width * 0.95, height: height * 0.285 },
+    { field: 'stats', x: width * 0.78, y: height * 0.915, width: width * 0.195, height: height * 0.065 },
   ]
 }
 
-export function prepareOcrField(source: HTMLCanvasElement, region: CardOcrRegion): HTMLCanvasElement {
+/** Locate the complete title line independently of the amount of outer border. */
+export function locateCardTitleRegion(source: HTMLCanvasElement): CardOcrRegion | null {
+  const scale = Math.min(1, 630 / source.width), x = source.width * .025, y = source.height * .012
+  const width = source.width * .82, height = source.height * .125
+  const analysis = document.createElement('canvas')
+  analysis.width = Math.max(1, Math.round(width * scale)); analysis.height = Math.max(1, Math.round(height * scale))
+  const ctx = analysis.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(source, x, y, width, height, 0, 0, analysis.width, analysis.height)
+  const pixels = ctx.getImageData(0, 0, analysis.width, analysis.height)
+  normalizeOcrPixels(pixels.data, analysis.width, analysis.height, 'local')
+  cleanTitlePixels(pixels.data, analysis.width, analysis.height)
+  const band = locateTitleBand(pixels.data, analysis.width, analysis.height, source.height * scale)
+  if (!band) return null
+  const pixelScale = analysis.height / height
+  return { field: 'name', x, y: y + band.top / pixelScale, width: source.width * .95, height: (band.bottom - band.top) / pixelScale }
+}
+
+export function prepareOcrField(source: HTMLCanvasElement, region: CardOcrRegion, mode: OcrContrast = 'stretch'): HTMLCanvasElement {
   const width = Math.max(1, Math.round(region.width))
   const height = Math.max(1, Math.round(region.height))
   const scale = Math.min(4, 1800 / width)
+  const field = document.createElement('canvas')
+  field.width = Math.round(width * scale)
+  field.height = Math.round(height * scale)
+  const fieldContext = field.getContext('2d', { willReadFrequently: true })!
+  fieldContext.drawImage(source, region.x, region.y, region.width, region.height, 0, 0, field.width, field.height)
+  const pixels = fieldContext.getImageData(0, 0, field.width, field.height)
+  normalizeOcrPixels(pixels.data, field.width, field.height, mode)
+  const textWidth = region.field === 'name' ? cleanTitlePixels(pixels.data, field.width, field.height) : field.width
+  fieldContext.putImageData(pixels, 0, 0)
   const padding = 18
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(width * scale) + padding * 2
-  canvas.height = Math.round(height * scale) + padding * 2
+  canvas.width = textWidth + padding * 2
+  canvas.height = field.height + padding * 2
   const context = canvas.getContext('2d')!
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, canvas.width, canvas.height)
-  context.drawImage(source, region.x, region.y, region.width, region.height, padding, padding, canvas.width - padding * 2, canvas.height - padding * 2)
-
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    const gray = pixels.data[i]! * 0.299 + pixels.data[i + 1]! * 0.587 + pixels.data[i + 2]! * 0.114
-    const contrast = Math.min(255, Math.max(0, (gray - 128) * 1.35 + 128))
-    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = contrast
-  }
-  context.putImageData(pixels, 0, 0)
+  context.drawImage(field, 0, 0, textWidth, field.height, padding, padding, textWidth, field.height)
   return canvas
 }
 

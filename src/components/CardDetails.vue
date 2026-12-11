@@ -7,10 +7,13 @@ import ManaCost from './ManaCost.vue'
 import ManaText from './ManaText.vue'
 import QuantityStepper from './QuantityStepper.vue'
 import CardReferenceInfo from './CardReferenceInfo.vue'
+import CaptureExport from './CaptureExport.vue'
+import type { CameraCapture } from '../services/capture'
 
 const props = withDefaults(defineProps<{
   card: MagicCard | null
   captured?: string
+  capturePair?: CameraCapture | null
   busy?: boolean
   status?: string
   progress?: number
@@ -116,6 +119,8 @@ onBeforeUnmount(() => translationController?.abort())
       <button class="saved-capture-image" aria-label="Ampliar captura salva da carta" @click="openCapturePreview"><img :src="captured" alt="" /></button>
       <figcaption><button class="capture-preview-link" @click="openCapturePreview"><Camera :size="15" /> Sua captura</button><p><Check :size="14" /> Imagem salva para identificação</p></figcaption>
     </figure>
+
+    <CaptureExport v-if="capturePair" :capture="capturePair" />
 
     <div v-if="busy" class="identification-process" role="status" aria-live="polite">
       <div class="identification-process-heading"><LoaderCircle :size="22" class="spinning" /><strong>{{ status || 'Identificando a carta…' }}</strong></div>

@@ -414,7 +414,7 @@ export async function lookupCardsByClues(clues: CardClues, signal: AbortSignal):
 export function extractNames(text: string): string[] {
   const ignored = /^(?:creature|instant|sorcery|enchantment|artifact|planeswalker|land|basic|legendary|criatura|mágica|feitiço|encantamento|artefato|terreno|lendári[oa]|token|ficha)\b/i
   return [...new Set(text.split(/\r?\n/)
-    .map((line) => line.replace(/\{[^}]*\}/g, '').replace(/\s+\d*[WUBRGCXYZ](?:\s+[WUBRGCXYZ])*\s*$/g, '').replace(/[^\p{L}\p{M}\s,'’:\-\/]/gu, ' ').replace(/\s+/g, ' ').trim())
+    .map((line) => line.normalize('NFC').replace(/\{[^}]*\}/g, '').replace(/\s+\d*[WUBRGCXYZ](?:\s+[WUBRGCXYZ])*\s*$/g, '').replace(/\s+\d+(?:\s*[\dWUBRGCXYZ{}+\/&%º°©®.,()\-])*\s*$/gu, '').replace(/[^\p{L}\p{M}\s,'’:.!?:\-\/]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^[\s,:'’./—–\-]+|[\s,:'’/—–\-]+$/gu, ''))
     .filter((line) => (line.match(/\p{L}/gu)?.length ?? 0) >= 3 && line.length <= 70 && !ignored.test(line)))]
     .slice(0, 4)
 }

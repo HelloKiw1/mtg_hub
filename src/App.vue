@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { BookOpen, Camera, Check, ChevronDown, Diamond, ImagePlus, Info, ScanLine, Search, ShieldCheck, Sparkles, X } from '@lucide/vue'
 import type { Worker } from 'tesseract.js'
 import type { MagicCard } from './types'
+import type { CameraCapture } from './services/capture'
 import CardDetails from './components/CardDetails.vue'
 import CardBinder from './components/CardBinder.vue'
 import LiveCamera from './components/LiveCamera.vue'
 import { alignCardForOcr, cardOcrRegions, decodeImage, prepareOcr, prepareOcrField } from './services/image'
-import { extractCardClues, extractNames, lookupCards, lookupCardsByClues, lookupCardsByIds, LookupError } from './services/scryfall'
+import { extractOcrNames, recognizeCardTitle } from './services/ocr'
+import { extractCardClues, lookupCards, lookupCardsByClues, lookupCardsByIds, LookupError } from './services/scryfall'
 import { compareCardImages } from './services/visualMatch'
 import { loadBinder, mergeBinder, parseBinder, saveBinder, serializeBinder, updateBinderQuantity } from './services/binder'
 import type { BinderEntry, BinderQuantityMode } from './services/binder'
@@ -26,6 +28,7 @@ const error = ref('')
 const identificationNotice = ref('')
 const successMessage = ref('')
 const captured = ref('')
+const capturePair = shallowRef<CameraCapture | null>(null)
 const manualName = ref('')
 const recognizedText = ref('')
 const visualMessage = ref('')
@@ -146,6 +149,7 @@ function restartScan() {
   selected.value = null
   candidates.value = []
   captured.value = ''
+  capturePair.value = null
   lastCanvas = null
   recognizedText.value = ''
   manualName.value = ''
@@ -279,7 +283,7 @@ async function identify(canvas: HTMLCanvasElement) {
     const recognizedFields: string[] = []
     const searchNames = async (text: string, confidence: number) => {
       if (confidence < 30) return false
-      const names = extractNames(text)
+      const names = extractOcrNames(text)
       if (names[0] && !manualName.value) manualName.value = names[0]
       status.value = 'Procurando pelo nome no Scryfall…'
       for (const name of names) {
@@ -291,19 +295,19 @@ async function identify(canvas: HTMLCanvasElement) {
           await showMatches(cards, canvas, signal)
           return true
         }
-        if (cards.length) approximateCards = cards
+        if (cards.length && !approximateCards.length) approximateCards = cards
       }
       return false
     }
 
     status.value = 'Lendo nome, custo, tipo e regras…'
-    const nameRegion = regions.find((region) => region.field === 'name')!
-    await engine.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE })
-    const nameResult = await engine.recognize(prepareOcrField(ocrCanvas, nameRegion))
-    signal.throwIfAborted()
-    recognizedFields.push(nameResult.data.text.trim())
-    recognizedText.value = recognizedFields.filter(Boolean).join('\n')
-    if (await searchNames(nameResult.data.text, nameResult.data.confidence)) return
+    status.value = 'Lendo o título com ajustes de contraste e iluminação…'
+    const titleReadings = await recognizeCardTitle(engine, ocrCanvas, signal)
+    recognizedFields.push(...titleReadings.map((reading) => reading.text))
+    recognizedText.value = [...new Set(recognizedFields.filter(Boolean))].join('\n')
+    for (const reading of titleReadings) {
+      if (await searchNames(reading.text, reading.confidence)) return
+    }
 
     const fieldPasses = [
       { field: 'mana', mode: PSM.SINGLE_LINE },
@@ -359,13 +363,15 @@ async function identify(canvas: HTMLCanvasElement) {
   }
 }
 
-function handleLiveCapture(canvas: HTMLCanvasElement) {
+function handleLiveCapture(canvas: HTMLCanvasElement, total: HTMLCanvasElement) {
+  capturePair.value = { total, card: canvas }
   lastCanvas = canvas
   captured.value = canvas.toDataURL('image/jpeg', 0.9)
   void identify(canvas)
 }
 
 function acceptImage(canvas: HTMLCanvasElement) {
+  capturePair.value = null
   liveCamera.value?.stop()
   lastCanvas = canvas
   captured.value = canvas.toDataURL('image/jpeg', 0.9)
@@ -463,7 +469,7 @@ onBeforeUnmount(() => {
             <div class="capture-tip"><Info :size="17" /><p>Uma boa luz faz toda a diferença. Deixe o nome visível e evite reflexos no plástico.</p></div>
           </section>
 
-          <CardDetails :card="selected" :captured="captured" :busy="busy" :status="status" :progress="progress" :error="error" :has-candidates="candidates.length > 1" :can-retry="Boolean(lastCanvas)" :quantity="cardQuantity" @retry="lastCanvas && identify(lastCanvas)" @restart-camera="restartScan" @cancel="cancelLookup" @quantity-change="updateCardQuantity" @save-to-binder="openSaveDialog" />
+          <CardDetails :card="selected" :captured="captured" :capture-pair="capturePair" :busy="busy" :status="status" :progress="progress" :error="error" :has-candidates="candidates.length > 1" :can-retry="Boolean(lastCanvas)" :quantity="cardQuantity" @retry="lastCanvas && identify(lastCanvas)" @restart-camera="restartScan" @cancel="cancelLookup" @quantity-change="updateCardQuantity" @save-to-binder="openSaveDialog" />
         </div>
 
         <section v-if="candidates.length > 1" class="candidate-panel" aria-labelledby="candidate-title"><h2 id="candidate-title">Qual destas é a sua carta?</h2><p>{{ visualMessage || (candidates[0]?.match === 'clue' ? 'Comparamos as pistas visíveis da carta. Escolha a correspondência correta.' : 'O nome lido corresponde a mais de uma carta. Escolha para ver os detalhes.') }}</p><div class="candidate-list"><button v-for="card in candidates" :key="card.id" :class="{ active: selected?.id === card.id }" @click="selectCandidate(card)"><Check v-if="selected?.id === card.id" :size="16" /><span>{{ card.printed_name ?? card.name }}</span><small v-if="card.visualSimilarity !== undefined">{{ Math.round(card.visualSimilarity * 100) }}% visual</small></button></div></section>

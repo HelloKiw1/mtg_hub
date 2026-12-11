@@ -43,18 +43,18 @@ export class VisionClient {
     this.pending.clear()
   }
 
-  private async request(type: 'detect' | 'rectify', frame: PixelFrame, corners?: Quad): Promise<VisionResponse> {
+  private async request(type: 'detect' | 'rectify', frame: PixelFrame, corners?: Quad, live = false): Promise<VisionResponse> {
     await this.initialized
     if (this.failure) throw this.failure
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('A análise do vídeo demorou demais. Reinicie a câmera.')) }, 10000)
       this.pending.set(id, { resolve, reject, timer })
-      this.worker.postMessage({ id, type, frame, corners }, [frame.data.buffer])
+      this.worker.postMessage({ id, type, frame, corners, live }, [frame.data.buffer])
     })
   }
 
-  async detect(frame: PixelFrame) { return (await this.request('detect', frame)).cards! }
+  async detect(frame: PixelFrame, live = false) { return (await this.request('detect', frame, undefined, live)).cards! }
   async rectify(frame: PixelFrame, corners: Quad) { return (await this.request('rectify', frame, corners)).frame! }
   close() { this.fail(new Error('Detector encerrado.')); this.worker.terminate() }
 }

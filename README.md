@@ -21,8 +21,10 @@ npm run preview
 ## O que esta versão faz
 
 - Solicita a câmera somente ao clicar em **Ativar câmera**, com preferência pela câmera traseira no celular.
-- Detecta automaticamente os contornos de possíveis cartas no vídeo usando OpenCV.js em um Web Worker, combinando limiares de borda para lidar melhor com contraste baixo e pequenas interrupções nas bordas.
+- Detecta automaticamente os contornos de possíveis cartas no vídeo usando OpenCV.js em um Web Worker. Combina bordas fracas/fortes, segmentos de reta e verificações da moldura para recuperar lados interrompidos pelos dedos.
 - Mostra um contorno acompanhando cada carta visível e identifica uma carta por vez, priorizando a carta maior. Após cerca de 900 ms de estabilidade, recorta a carta e corrige a perspectiva antes do OCR.
+- O contorno acompanha o movimento medido na imagem imediatamente, inclusive durante a análise. Usa detalhes da arte e do texto para estimar posição e perspectiva com fluxo óptico e homografia, descartando correspondências inconsistentes. A confirmação de estabilidade controla o início da leitura e não segura o contorno na posição anterior. Durante um movimento visualmente validado, a espera pela leitura continua; quando esse apoio se perde, o contorno antigo é retirado e a carta é procurada novamente.
+- Mostra quatro pontos, um em cada canto do contorno. Pontos amarelos indicam cantos estimados. O acompanhamento pode continuar com cantos encobertos se houver detalhes suficientes no restante da carta; com três cantos confiáveis, também pode estimar o quarto usando a forma anterior. A mensagem **Acompanhando o movimento da carta** aparece quando o acompanhamento visual está ativo.
 - Também permite clicar na imagem da câmera ou em **Capturar e escolher** para congelar o quadro. Toque na carta para selecionar o contorno detectado; se o contorno falhar, arraste em volta da carta para recortar manualmente.
 - Salva a captura recortada em memória assim que a leitura automática começa e mostra essa foto no painel **Sua carta**. O indicador de carregamento, a etapa da identificação, o progresso da leitura e o botão de cancelar ficam nesse painel.
 - A identificação continua usando a captura mesmo que a carta saia da imagem, seja substituída ou a câmera seja desligada. Enquanto uma captura é processada, novas detecções não substituem a imagem em andamento. O contorno acompanha apenas as cartas que ainda estiverem visíveis.
@@ -36,7 +38,7 @@ npm run preview
 - Renderiza os símbolos de mana do custo e das habilidades com os SVGs oficiais do Scryfall, permite consultar a versão oficial em português ou gerar uma tradução automática de cartas sem impressão localizada, e ampliar a captura usada na identificação.
 - Guarda cartas e quantidades no Fichário local do navegador. A coleção pode ser exportada ou importada em `.txt`; a importação permite somar quantidades ou substituir o fichário.
 - Permite escolher entre resultados ambíguos, virar cartas de duas faces e corrigir o nome manualmente.
-- Mantém a captura atual durante a sessão da página. Recarregar ou fechar a página limpa a captura; uma nova captura substitui a anterior. A foto não é enviada a um servidor nem armazenada no Fichário.
+- Mantém a captura atual durante a sessão da página. Recarregar ou fechar a página limpa a captura; uma nova captura substitui a anterior. A foto não é armazenada no Fichário. Ao confirmar **Salvar as duas imagens**, envia apenas essa dupla ao servidor local para gravá-la em `img`.
 
 ## Limites do protótipo
 
@@ -49,6 +51,16 @@ O Fichário fica no armazenamento local do navegador e guarda os dados da carta 
 A primeira ativação carrega o detector OpenCV.js (aproximadamente 11 MB antes da compressão). A primeira leitura baixa o motor WebAssembly e os modelos de idioma de CDNs usadas pelo Tesseract.js e pode levar mais tempo. É necessário acesso à internet para esses arquivos, para o Scryfall, para imagens das cartas e símbolos de mana e para tradução automática. A foto e a comparação visual são processadas no navegador; nomes ou pistas reconhecidas e, durante a importação, IDs de cartas são enviados ao Scryfall. Quando não há texto oficial em português, nome, tipo e regras da carta são enviados à API MyMemory para tradução; a cota gratuita pode limitar o uso. As imagens de referência das candidatas são baixadas para comparação local.
 
 A câmera funciona em contexto seguro: **localhost** ou **HTTPS**. Acessar pelo IP da rede usando HTTP normalmente bloqueia o acesso à câmera no celular. A permissão deve ser concedida pelo usuário no navegador.
+
+## Salvar fotos para melhorar o reconhecimento
+
+Após uma captura automática ou seleção manual pela câmera, use **Salvar imagens em img**, no painel **Sua carta**. Confira as duas prévias e informe um nome: `exemplo_total.jpg` guarda o quadro completo da câmera e `exemplo_card.jpg` guarda a carta selecionada, ambos do mesmo instante. Os arquivos são gravados em `mtg_hub/img` quando o projeto está rodando com `npm run dev` ou `npm run preview`; nomes existentes não são sobrescritos. O botão funciona mesmo quando a identificação falha ou é cancelada.
+
+A janela também permite visualizar as regiões atuais do OCR sobre o recorte. Consulte o [estudo de anatomia e protocolo de testes](docs/anatomia-e-testes.md) para avaliar título, mana, tipo e poder/resistência com fotos reais. Salvar exemplos não treina automaticamente os reconhecedores.
+
+O OCR foi ajustado usando os 62 recortes reais de `img`: localização da linha do título, contraste adaptado à foto, compensação de sombras, separação da mana quando possível e seis tentativas de leitura. As tentativas adicionais usam uma faixa mais ampla para acomodar bordas maiores; leituras com fragmentos isolados são descartadas da busca por nome. O [comparativo do OCR](docs/resultado-ocr.md) registra resultados, limitações e como reproduzir com `npm run benchmark:ocr` e `npm run benchmark:title-position` (Node.js 24). O teste mede a leitura dos recortes; não é uma taxa de identificação completa pelo Scryfall.
+
+A detecção do retângulo também foi ajustada com as fotos completas. Após tornar a validação do conteúdo obrigatória para reduzir falsos positivos, o detector mantém 50/56 contornos corretos nas fotos com a carta inteira, contra 29/56 do detector original (IoU ≥ 0,80 contra cantos marcados manualmente). Toda proposta precisa apresentar faixa de título, arte distinta, linha de tipo e painel de texto; o formato retangular sozinho não basta. O [comparativo da detecção](docs/resultado-deteccao.md) apresenta negativos, tempos, falhas e limites da avaliação. Para reproduzir: `npm run benchmark:detection` e `npm run benchmark:impostors` (Node.js 24). Essa coleta foi usada na calibração; novas sessões ainda precisam validar a generalização.
 
 ## Verificação
 

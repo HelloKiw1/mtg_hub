@@ -6,6 +6,9 @@ import type { MagicCard } from '../types'
 afterEach(() => vi.unstubAllGlobals())
 
 describe('OCR names', () => {
+  it('preserves abbreviation punctuation and accents while removing frame and mana noise', () => {
+    expect(extractNames('|Agents of S.H.I.E.L.D. —\n[HULK SMASH! 1X8,\n_Capelã do Raiar do Dia')).toEqual(['Agents of S.H.I.E.L.D.', 'HULK SMASH!', 'Capelã do Raiar do Dia'])
+  })
   it('allows small OCR mistakes but rejects unrelated names', () => {
     expect(similarName('Lightnlng Bolt', 'Lightning Bolt')).toBe(true)
     expect(similarName('TERESA', 'Selfless Exorcist')).toBe(false)
