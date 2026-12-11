@@ -21,6 +21,7 @@ const props = withDefaults(defineProps<{
   hasCandidates?: boolean
   canRetry?: boolean
   quantity?: number
+  compact?: boolean
 }>(), { captured: '', busy: false, status: '', progress: 0, error: '', hasCandidates: false, canRetry: false, quantity: 1 })
 const emit = defineEmits<{
   retry: []
@@ -109,30 +110,30 @@ onBeforeUnmount(() => translationController?.abort())
 </script>
 
 <template>
-  <section class="details-panel" aria-labelledby="details-title">
-    <div class="panel-heading">
+  <section class="details-panel" :class="{ 'details-minimal': compact }" :aria-labelledby="compact ? undefined : 'details-title'" :aria-label="compact ? 'Resultado da leitura' : undefined">
+    <div v-if="!compact" class="panel-heading">
       <div class="heading-with-icon"><Sparkles :size="18" /><h2 id="details-title">Sua carta</h2></div>
       <span class="small-badge" :class="{ found: card }">{{ badgeLabel }}</span>
     </div>
 
-    <figure v-if="captured" class="saved-capture" :class="{ compact: card }">
+    <figure v-if="captured && !compact" class="saved-capture" :class="{ compact: card }">
       <button class="saved-capture-image" aria-label="Ampliar captura salva da carta" @click="openCapturePreview"><img :src="captured" alt="" /></button>
       <figcaption><button class="capture-preview-link" @click="openCapturePreview"><Camera :size="15" /> Sua captura</button><p><Check :size="14" /> Imagem salva para identificação</p></figcaption>
     </figure>
 
-    <CaptureExport v-if="capturePair" :capture="capturePair" />
+    <CaptureExport v-if="capturePair && !compact" :capture="capturePair" />
 
     <div v-if="busy" class="identification-process" role="status" aria-live="polite">
-      <div class="identification-process-heading"><LoaderCircle :size="22" class="spinning" /><strong>{{ status || 'Identificando a carta…' }}</strong></div>
-      <p>{{ captured ? 'Pode retirar a carta da câmera. A leitura continua usando esta captura.' : 'Consultando o catálogo de cartas.' }}</p>
+      <div class="identification-process-heading"><LoaderCircle :size="22" class="spinning" /><strong>{{ compact ? 'Identificando carta…' : status || 'Identificando a carta…' }}</strong></div>
+      <p v-if="!compact">{{ captured ? 'Pode retirar a carta da câmera. A leitura continua usando esta captura.' : 'Consultando o catálogo de cartas.' }}</p>
       <div v-if="progress > 0" class="identification-progress"><span>Leitura da imagem</span><span>{{ progress }}%</span></div>
       <div class="progress-track" :class="{ indeterminate: progress === 0 }" role="progressbar" aria-label="Leitura da carta" :aria-valuenow="progress > 0 ? progress : undefined" :aria-valuemin="0" :aria-valuemax="100"><div :style="{ width: progress ? `${progress}%` : '35%' }"></div></div>
       <button class="button secondary" @click="$emit('cancel')"><X :size="15" /> Cancelar identificação</button>
     </div>
 
     <div v-else-if="!card && captured" class="capture-outcome">
-      <h3>{{ hasCandidates ? 'Encontramos possíveis correspondências' : error ? 'Vamos tentar de novo?' : 'Sua captura está salva' }}</h3>
-      <p>{{ hasCandidates ? 'Escolha uma das cartas abaixo para ver os detalhes. A captura continua salva aqui.' : error || 'Você pode identificar esta imagem novamente sem mostrar a carta para a câmera.' }}</p>
+      <h3>{{ hasCandidates ? 'Escolha sua carta abaixo' : compact ? 'Não foi possível identificar' : error ? 'Vamos tentar de novo?' : 'Sua captura está salva' }}</h3>
+      <p v-if="!compact">{{ hasCandidates ? 'Escolha uma das cartas abaixo para ver os detalhes. A captura continua salva aqui.' : error || 'Você pode identificar esta imagem novamente sem mostrar a carta para a câmera.' }}</p>
       <div class="capture-outcome-actions">
         <button v-if="canRetry" class="button secondary" @click="$emit('retry')"><RotateCw :size="16" /> Tentar identificar captura</button>
         <button class="button primary" @click="$emit('restart-camera')"><Camera :size="16" /> Apresentar carta novamente</button>
@@ -157,14 +158,17 @@ onBeforeUnmount(() => translationController?.abort())
       </div>
       <div class="card-info">
         <div class="card-title-row"><div class="card-title-name"><h3>{{ displayName }}</h3><CardReferenceInfo :card="card" /></div><ManaCost :cost="face?.mana_cost" /></div>
-        <p v-if="originalName" class="original-name">{{ originalName }}</p>
-        <p class="type-line">{{ displayTypeLine }}</p>
-        <p v-if="displayRulesText" class="rules-text"><ManaText :text="displayRulesText" /></p>
-        <p v-if="displayFlavorText" class="flavor-text">{{ displayFlavorText }}</p>
-        <div v-if="face?.power || face?.loyalty" class="stats-badge">{{ face.power ? `${face.power} / ${face.toughness}` : `Lealdade: ${face.loyalty}` }}</div>
+        <component :is="compact ? 'details' : 'div'" class="card-text-details">
+          <summary v-if="compact">Detalhes da carta</summary>
+          <p v-if="originalName" class="original-name">{{ originalName }}</p>
+          <p class="type-line">{{ displayTypeLine }}</p>
+          <p v-if="displayRulesText" class="rules-text"><ManaText :text="displayRulesText" /></p>
+          <p v-if="displayFlavorText" class="flavor-text">{{ displayFlavorText }}</p>
+          <div v-if="face?.power || face?.loyalty" class="stats-badge">{{ face.power ? `${face.power} / ${face.toughness}` : `Lealdade: ${face.loyalty}` }}</div>
+        </component>
         <div class="card-actions">
           <div class="card-actions-buttons">
-            <QuantityStepper :quantity="quantity" label="Quantidade a salvar" @change="emit('quantity-change', $event)" />
+            <QuantityStepper v-if="!compact" :quantity="quantity" label="Quantidade a salvar" @change="emit('quantity-change', $event)" />
             <div class="card-action-controls">
               <button class="button primary binder-save-button" @click="emit('save-to-binder')">Salvar no Fichário</button>
               <button
@@ -181,10 +185,18 @@ onBeforeUnmount(() => translationController?.abort())
             </div>
           </div>
           <p v-if="translationError" class="translation-error" role="alert">{{ translationError }}</p>
-          <a class="scryfall-link" :href="card.scryfall_uri" target="_blank" rel="noopener noreferrer">Ver no Scryfall <ExternalLink :size="14" /></a>
+          <a v-if="!compact" class="scryfall-link" :href="card.scryfall_uri" target="_blank" rel="noopener noreferrer">Ver no Scryfall <ExternalLink :size="14" /></a>
         </div>
+        <button v-if="compact" class="button secondary scan-another-button" @click="emit('restart-camera')"><Camera :size="18" /> Escanear outra carta</button>
       </div>
     </div>
+
+    <details v-if="compact && !busy && (capturePair || card)" class="mobile-result-tools">
+      <summary>Mais opções</summary>
+      <button v-if="captured" class="button secondary" @click="openCapturePreview"><Camera :size="16" /> Ver captura</button>
+      <CaptureExport v-if="capturePair" :capture="capturePair" />
+      <a v-if="card" class="scryfall-link" :href="card.scryfall_uri" target="_blank" rel="noopener noreferrer">Ver no Scryfall <ExternalLink :size="14" /></a>
+    </details>
 
     <Teleport to="body">
       <div v-if="capturePreviewOpen" ref="captureLightbox" class="capture-lightbox" role="dialog" aria-modal="true" aria-label="Captura salva da carta" tabindex="-1" @click.self="capturePreviewOpen = false" @keydown.esc.stop="capturePreviewOpen = false">

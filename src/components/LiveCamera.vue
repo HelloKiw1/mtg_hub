@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Aperture, Camera, CameraOff, Check, LoaderCircle } from '@lucide/vue'
+import { Aperture, Camera, CameraOff, Check, LoaderCircle, SwitchCamera, X } from '@lucide/vue'
 import { cameraCrop } from '../services/image'
 import { cornerDistance, findCardAtPoint, LiveCardTracker, LiveScanGate } from '../services/liveGeometry'
 import type { CardDetection, Point, Quad, ScanState } from '../services/liveGeometry'
 import type { PixelFrame } from '../services/cardVision'
 import { VisionClient } from '../services/visionClient'
+import { CameraSource } from '../services/cameraSource'
 
-const props = defineProps<{ busy: boolean; resultName: string }>()
+const props = defineProps<{ busy: boolean; resultName: string; immersive?: boolean }>()
 const emit = defineEmits<{
   capture: [canvas: HTMLCanvasElement, total: HTMLCanvasElement]
   active: [active: boolean]
   starting: [starting: boolean]
   error: [message: string]
   cancel: []
+  viewfinder: [open: boolean]
 }>()
 const video = ref<HTMLVideoElement | null>(null)
 const active = ref(false)
@@ -29,9 +31,13 @@ const manualPreviewUrl = ref('')
 const manualPreview = ref<HTMLImageElement | null>(null)
 const dragStart = ref<Point | null>(null)
 const dragEnd = ref<Point | null>(null)
+const cameraCount = ref(0)
+const stage = ref<HTMLElement | null>(null)
+const viewfinderOpen = computed(() => active.value || starting.value || manualSelection.value)
+const fullscreen = computed(() => props.immersive && viewfinderOpen.value)
 const gate = new LiveScanGate()
 const tracker = new LiveCardTracker()
-let stream: MediaStream | null = null
+let cameraSource: CameraSource | null = null
 let vision: VisionClient | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 let generation = 0
@@ -46,7 +52,14 @@ let destroyed = false
 const frameCanvas = document.createElement('canvas')
 const context = frameCanvas.getContext('2d', { willReadFrequently: true })!
 
+watch(viewfinderOpen, (open) => emit('viewfinder', open), { flush: 'sync' })
+watch(fullscreen, async (open) => { if (open) { await nextTick(); stage.value?.focus() } })
+
 const liveMessage = computed(() => {
+  if (props.immersive) {
+    if (!detectorReady.value) return 'Preparando câmera…'
+    return currentCorners.value ? 'Segure por um instante' : 'Mostre a carta inteira'
+  }
   if (!detectorReady.value) return 'Preparando detecção automática…'
   if (props.busy) return 'Captura salva. A identificação continua em Sua carta.'
   if (scanState.value === 'reading') return 'Salvando a captura…'
@@ -76,8 +89,8 @@ const manualSelectionBoxStyle = computed(() => {
   const width = source.width * scale
   const height = source.height * scale
   return {
-    left: `${(bounds.width - width) / 2 + Math.min(start.x, end.x) * width}px`,
-    top: `${(bounds.height - height) / 2 + Math.min(start.y, end.y) * height}px`,
+    left: `${preview.offsetLeft + (bounds.width - width) / 2 + Math.min(start.x, end.x) * width}px`,
+    top: `${preview.offsetTop + (bounds.height - height) / 2 + Math.min(start.y, end.y) * height}px`,
     width: `${Math.abs(end.x - start.x) * width}px`,
     height: `${Math.abs(end.y - start.y) * height}px`,
   }
@@ -106,8 +119,7 @@ function stop() {
   invalidate()
   vision?.close()
   vision = null
-  stream?.getTracks().forEach((track) => track.stop())
-  stream = null
+  cameraSource?.stop()
   if (video.value) video.value.srcObject = null
   active.value = false
   starting.value = false
@@ -134,8 +146,7 @@ function pauseCameraForManualSelection() {
   if (timer) clearTimeout(timer)
   timer = null
   invalidate()
-  stream?.getTracks().forEach((track) => track.stop())
-  stream = null
+  cameraSource?.stop()
   if (video.value) {
     video.value.pause()
     video.value.srcObject = null
@@ -313,14 +324,16 @@ async function start() {
   emit('error', '')
   try {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw new Error('A câmera precisa de HTTPS ou localhost. Você também pode enviar uma foto.')
-    const acquired = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+    cameraSource ??= new CameraSource(navigator.mediaDevices)
+    const acquired = await cameraSource.open()
+    if (!acquired) return
     if (destroyed || generation !== session) { acquired.getTracks().forEach((track) => track.stop()); return }
-    stream = acquired
+    cameraCount.value = cameraSource.devices.length
     active.value = true
     emit('active', true)
     await nextTick()
     if (!video.value || generation !== session) return
-    video.value.srcObject = stream
+    video.value.srcObject = acquired
     await video.value.play()
     if (generation !== session) return
     const client = new VisionClient()
@@ -341,6 +354,11 @@ async function start() {
     }
     emit('error', cause instanceof DOMException ? messages[cause.name] ?? 'Não foi possível iniciar a câmera.' : cause instanceof Error ? cause.message : 'Não foi possível iniciar a câmera.')
   }
+}
+
+async function switchCamera() {
+  if (starting.value || props.busy || !cameraSource?.selectNext()) return
+  await start()
 }
 
 function getFrame(maxWidth: number): PixelFrame | null {
@@ -439,7 +457,7 @@ onBeforeUnmount(() => { destroyed = true; stop() })
 </script>
 
 <template>
-  <div class="camera-stage" :class="{ 'is-live': active, 'manual-selecting': manualSelection }" @click="handleStageClick">
+  <div ref="stage" class="camera-stage" :class="{ 'is-live': active, 'manual-selecting': manualSelection, 'camera-fullscreen': fullscreen, 'camera-minimal': immersive }" :role="fullscreen ? 'dialog' : undefined" :aria-modal="fullscreen ? true : undefined" :aria-label="fullscreen ? 'Escanear carta' : undefined" tabindex="-1" @keydown.esc.stop="stop" @click="handleStageClick">
     <video v-show="active" ref="video" autoplay playsinline muted aria-label="Imagem da câmera com detecção automática de cartas" />
     <div v-if="manualSelection" class="manual-selection-surface">
       <img
@@ -461,10 +479,10 @@ onBeforeUnmount(() => { destroyed = true; stop() })
       <div v-if="manualBusy" class="manual-selection-loading" role="status"><LoaderCircle :size="23" class="spinning" /> Encontrando a carta…</div>
     </div>
     <div v-else-if="!active" class="camera-empty">
-      <div class="camera-illustration" aria-hidden="true"><div class="illustration-card"><Aperture :size="35" :stroke-width="1" /></div><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span></div>
-      <h3>Sua câmera, seu portal.</h3><p v-if="busy">A identificação continua em “Sua carta”.<br />Você não precisa manter a câmera ligada.</p><p v-else>Mostre uma carta de Magic.<br />A captura começa automaticamente.</p>
+      <div v-if="!immersive" class="camera-illustration" aria-hidden="true"><div class="illustration-card"><Aperture :size="35" :stroke-width="1" /></div><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span></div>
+      <h3 v-if="!immersive">Sua câmera, seu portal.</h3><p v-if="!immersive && busy">A identificação continua em “Sua carta”.<br />Você não precisa manter a câmera ligada.</p><p v-else-if="!immersive">Mostre uma carta de Magic.<br />A captura começa automaticamente.</p>
       <button class="button primary" :disabled="busy || starting" @click="start"><LoaderCircle v-if="starting" :size="17" class="spinning" /><Camera v-else :size="17" />{{ starting ? 'Iniciando câmera…' : 'Ativar câmera' }}</button>
-      <span class="camera-permission">O navegador vai pedir sua permissão</span>
+      <span v-if="!immersive" class="camera-permission">O navegador vai pedir sua permissão</span>
     </div>
 
     <template v-else>
@@ -474,14 +492,19 @@ onBeforeUnmount(() => { destroyed = true; stop() })
           <circle v-for="(point, corner) in card.corners" :key="corner" :cx="point.x * 1000" :cy="point.y * 1000" r="7" class="card-corner" :class="{ estimated: card.inferredCorner === corner || card.inferredCorners?.some(index => index === corner) }" vector-effect="non-scaling-stroke" />
         </g>
       </svg>
-      <span class="live-label"><span></span> Scanner automático</span>
-      <button class="stop-camera" title="Desligar câmera" aria-label="Desligar câmera" @click="stop"><CameraOff :size="18" /></button>
+      <span v-if="!immersive" class="live-label"><span></span> Scanner automático</span>
       <button class="manual-capture-button" :disabled="!detectorReady" aria-label="Capturar e escolher" title="Capturar e escolher" @click.stop="beginManualCapture"><Camera :size="16" /></button>
       <div v-if="!detectorReady" class="detector-starting" role="status"><LoaderCircle :size="24" class="spinning" /><span>Preparando detector de cartas…</span></div>
       <div v-if="currentCorners && scanState === 'reading'" class="live-card-badge" :style="badgePosition"><Check :size="20" /><span>Captura salva</span></div>
       <div v-else-if="currentCorners && scanState === 'identified'" class="live-card-badge identified" :style="badgePosition"><Check :size="20" /><span>{{ resultName || 'Carta identificada' }}</span></div>
       <div class="guide-caption live-caption" role="status" aria-live="polite">{{ liveMessage }}</div>
     </template>
+
+    <div v-if="viewfinderOpen" class="camera-toolbar">
+      <button class="stop-camera" :title="immersive ? 'Sair da câmera' : 'Desligar câmera'" :aria-label="immersive ? 'Sair da câmera' : 'Desligar câmera'" @click.stop="stop"><X v-if="immersive" :size="22" /><CameraOff v-else :size="18" /></button>
+      <button v-if="!manualSelection" class="switch-camera" :disabled="starting || busy || cameraCount < 2" :title="cameraCount < 2 ? 'Somente uma câmera disponível' : 'Trocar câmera'" aria-label="Trocar câmera" @click.stop="switchCamera"><SwitchCamera :size="22" /></button>
+    </div>
+    <div v-if="fullscreen && !active && !manualSelection" class="detector-starting" role="status"><LoaderCircle :size="24" class="spinning" /><span>Abrindo câmera…</span></div>
 
   </div>
 </template>

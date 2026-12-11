@@ -21,6 +21,7 @@ npm run preview
 ## O que esta versão faz
 
 - Solicita a câmera somente ao clicar em **Ativar câmera**, com preferência pela câmera traseira no celular.
+- No celular e tablet (até 1024 pixels), abre a câmera ocupando a tela inteira da página, com ações de sair, trocar de câmera e capturar manualmente. Após salvar uma captura automática ou manual, desliga o vídeo e o detector e identifica somente essa foto. O resultado permanece até tocar em **Escanear outra carta**. Detalhes, captura e exportação de fotos ficam em opções recolhidas.
 - Detecta automaticamente os contornos de possíveis cartas no vídeo usando OpenCV.js em um Web Worker. Combina bordas fracas/fortes, segmentos de reta e verificações da moldura para recuperar lados interrompidos pelos dedos.
 - Mostra um contorno acompanhando cada carta visível e identifica uma carta por vez, priorizando a carta maior. Após cerca de 900 ms de estabilidade, recorta a carta e corrige a perspectiva antes do OCR.
 - O contorno acompanha o movimento medido na imagem imediatamente, inclusive durante a análise. Usa detalhes da arte e do texto para estimar posição e perspectiva com fluxo óptico e homografia, descartando correspondências inconsistentes. A confirmação de estabilidade controla o início da leitura e não segura o contorno na posição anterior. Durante um movimento visualmente validado, a espera pela leitura continua; quando esse apoio se perde, o contorno antigo é retirado e a carta é procurada novamente.
@@ -68,6 +69,8 @@ A detecção do retângulo também foi ajustada com as fotos completas. Após to
 npm test
 npm run build
 ```
+
+O layout também tem uma [verificação de responsividade](docs/responsividade.md), com 84 cenários em Chrome: larguras de 320 a 1280 pixels, celular na horizontal, tablet, câmera, resultados, fichário e diálogos. Dois cenários adicionais percorrem o fluxo móvel completo com três câmeras simuladas, incluindo troca, captura automática, resultado e nova leitura. Para repetir com o servidor de desenvolvimento em execução: `npm run check:responsive`. Consulte o documento para configurar a URL e o caminho do Chrome. Esse teste usa dados simulados e não substitui a conferência da câmera em um celular físico.
 
 Testes cobrem extração de nomes e pistas, comparação perceptual de imagens, mapeamento da imagem da câmera, consultas ao Scryfall, contornos reais do OpenCV, correção de perspectiva, troca de carta, estabilidade, desaparecimento, cancelamento e limites de repetição. O fluxo ao vivo também foi validado em navegador com vídeo simulado de cartas públicas, incluindo retirada da carta, câmera desligada durante uma consulta lenta, cancelamento sem perda da foto e nova identificação da mesma captura; a qualidade com uma webcam física depende de foco, resolução e iluminação.
 

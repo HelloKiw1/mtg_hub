@@ -8,6 +8,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
+    "check:responsive": "node scripts/audit-responsive.mjs",
     "benchmark:ocr": "node scripts/benchmark-ocr.mjs",
     "benchmark:title-position": "node scripts/benchmark-title-position.mjs",
     "benchmark:detection": "node scripts/benchmark-detection.mjs",

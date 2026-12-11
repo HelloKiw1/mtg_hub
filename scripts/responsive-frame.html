@@ -1,0 +1,4 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;background:#101615}iframe{display:block;border:0}pre{display:none}</style></head><body><iframe id="frame" title="Página do aplicativo em teste"></iframe><pre id="report"></pre><script>
+const params=new URLSearchParams(location.search),frame=document.querySelector('iframe');frame.width=params.get('width')||390;frame.height=params.get('height')||844;frame.src='/.qa/responsive-app.html?'+params;
+addEventListener('message',e=>{if(e.source===frame.contentWindow)document.querySelector('#report').textContent=JSON.stringify(e.data)});
+</script></body></html>
