@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { BookOpen, Camera, Check, ChevronDown, Diamond, ImagePlus, Info, ScanLine, Search, ShieldCheck, Sparkles, X } from '@lucide/vue'
+import { BookOpen, Camera, Check, ChevronDown, Diamond, ImagePlus, Info, ScanLine, Search, ShieldCheck, Sparkles, UserRound, X } from '@lucide/vue'
 import type { Worker } from 'tesseract.js'
 import type { MagicCard } from './types'
 import type { CameraCapture } from './services/capture'
@@ -14,6 +14,9 @@ import { extractCardClues, lookupCards, lookupCardsByClues, lookupCardsByIds, Lo
 import { compareCardImages } from './services/visualMatch'
 import { loadBinder, mergeBinder, parseBinder, saveBinder, serializeBinder, updateBinderQuantity } from './services/binder'
 import type { BinderEntry, BinderQuantityMode } from './services/binder'
+import AccountDialog from './components/AccountDialog.vue'
+import { AccountError, accountRequest } from './services/account'
+import type { AccountState, AccountUser } from './services/account'
 
 const liveCamera = ref<InstanceType<typeof LiveCamera> | null>(null)
 const upload = ref<HTMLInputElement | null>(null)
@@ -38,6 +41,13 @@ const manualName = ref('')
 const recognizedText = ref('')
 const visualMessage = ref('')
 const binder = ref<BinderEntry[]>([])
+const guestBinder = ref<BinderEntry[]>([])
+const accountUser = ref<AccountUser | null>(null)
+const accountOpen = ref(false)
+const accountLoading = ref(true)
+const accountNotice = ref('')
+let collectionVersion = 0
+let accountGeneration = 0
 const selected = ref<MagicCard | null>(null)
 const candidates = ref<MagicCard[]>([])
 const cardQuantity = ref(1)
@@ -181,15 +191,87 @@ function restartScan() {
 
 function openManualSearch() { if (manualSearch.value) manualSearch.value.open = true }
 
-function persistBinder(entries: BinderEntry[]): boolean {
+function showGuestBinder() {
+  ++accountGeneration
+  accountUser.value = null
+  collectionVersion = 0
+  binder.value = guestBinder.value
+}
+
+async function acceptAccount(state: AccountState, close = true) {
+  const generation = ++accountGeneration
+  accountLoading.value = true
+  accountNotice.value = ''
+  accountUser.value = state.user
+  collectionVersion = state.collection.version
+  if (!state.user) { binder.value = guestBinder.value; accountLoading.value = false; return }
+  // Store only identifiers, names and counts in SQLite; fetch public details from Scryfall.
+  // Minimal records keep the collection readable even when Scryfall is unavailable.
+  binder.value = state.collection.entries.map((entry) => ({ quantity: entry.quantity, card: {
+    id: entry.id, name: entry.name, oracle_id: entry.oracleId, lang: 'en', set: '', set_name: '',
+    collector_number: '', rarity: '', scryfall_uri: `https://scryfall.com/card/${entry.id}`,
+  } }))
   try {
-    saveBinder(window.localStorage, entries)
+    if (binder.value.length) {
+      const cards = await lookupCardsByIds(binder.value.map((entry) => entry.card.id), AbortSignal.timeout(15000))
+      if (generation !== accountGeneration) return
+      const byId = new Map(cards.map((card) => [card.id, card]))
+      binder.value = binder.value.map((entry) => ({ ...entry, card: byId.get(entry.card.id) ?? entry.card }))
+    }
+  } catch {
+    if (generation === accountGeneration) accountNotice.value = 'Sua coleção foi carregada. As imagens e os detalhes estão temporariamente indisponíveis.'
+  } finally {
+    if (generation === accountGeneration) { accountLoading.value = false; if (close) accountOpen.value = false }
+  }
+}
+
+async function refreshAccount() {
+  if (binderBusy.value || accountLoading.value) return
+  accountLoading.value = true
+  try { await acceptAccount(await accountRequest(), false) }
+  catch (cause) { accountNotice.value = cause instanceof Error ? cause.message : 'Não foi possível atualizar a conta.' }
+  finally { accountLoading.value = false }
+}
+
+function loggedOut() {
+  showGuestBinder()
+  accountOpen.value = false
+  successMessage.value = 'Você saiu. O fichário da conta continua salvo no servidor.'
+}
+
+async function importGuestBinder() {
+  if (!accountUser.value || !guestBinder.value.length || binderBusy.value || accountLoading.value) return
+  if (await persistBinder(mergeBinder(binder.value, guestBinder.value))) {
+    accountNotice.value = 'Cópia concluída. As quantidades do navegador foram somadas à sua conta.'
+  } else accountNotice.value = error.value
+}
+
+async function persistBinder(entries: BinderEntry[]): Promise<boolean> {
+  if (binderBusy.value || accountLoading.value) return false
+  const generation = accountGeneration
+  binderBusy.value = true
+  try {
+    if (accountUser.value) {
+      const state = await accountRequest('collection', { version: collectionVersion, entries: entries.map(({ card, quantity }) => ({
+        id: card.id, name: card.name, oracleId: card.oracle_id, quantity,
+      })) })
+      if (generation !== accountGeneration) return false
+      collectionVersion = state.collection.version
+    } else {
+      saveBinder(window.localStorage, entries)
+      guestBinder.value = entries
+    }
     binder.value = entries
     return true
   } catch (cause) {
+    if (cause instanceof AccountError && cause.status === 401) { showGuestBinder(); accountOpen.value = true }
     error.value = cause instanceof Error ? `Não foi possível salvar o fichário: ${cause.message}` : 'Não foi possível salvar o fichário neste navegador.'
+    if (cause instanceof AccountError && cause.status === 409) {
+      accountNotice.value = cause.message
+      accountOpen.value = true
+    }
     return false
-  }
+  } finally { binderBusy.value = false }
 }
 
 function updateCardQuantity(quantity: number) {
@@ -211,12 +293,12 @@ function editSaveQuantity(event: Event) {
   }
 }
 
-function saveSelectedCard(mode: BinderQuantityMode) {
+async function saveSelectedCard(mode: BinderQuantityMode) {
   if (!selected.value || !Number.isSafeInteger(saveQuantity.value) || saveQuantity.value < 1) return
   try {
     const { match: _match, visualSimilarity: _visualSimilarity, ...card } = selected.value
     const updated = updateBinderQuantity(binder.value, card, saveQuantity.value, mode)
-    if (!persistBinder(updated)) return
+    if (!await persistBinder(updated)) return
     const total = updated.find((entry) => entry.card.id === card.id)!.quantity
     successMessage.value = `${card.printed_name ?? card.name} salvo no Fichário (${total} ${total === 1 ? 'cópia' : 'cópias'}).`
     saveDialogOpen.value = false
@@ -226,11 +308,11 @@ function saveSelectedCard(mode: BinderQuantityMode) {
   }
 }
 
-function changeBinderQuantity(id: string, quantity: number) {
+async function changeBinderQuantity(id: string, quantity: number) {
   const entry = binder.value.find((item) => item.card.id === id)
   if (!entry || !Number.isSafeInteger(quantity) || quantity < 1) return
   try {
-    persistBinder(updateBinderQuantity(binder.value, entry.card, quantity, 'set'))
+    await persistBinder(updateBinderQuantity(binder.value, entry.card, quantity, 'set'))
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Não foi possível atualizar a quantidade.'
   }
@@ -269,11 +351,11 @@ async function prepareBinderImport(file: File) {
   }
 }
 
-function applyBinderImport(mode: 'merge' | 'replace') {
+async function applyBinderImport(mode: 'merge' | 'replace') {
   if (!importPreview.value) return
   try {
     const updated = mode === 'merge' ? mergeBinder(binder.value, importPreview.value) : importPreview.value
-    if (!persistBinder(updated)) return
+    if (!await persistBinder(updated)) return
     successMessage.value = `Fichário importado: ${updated.length} cartas e ${updated.reduce((sum, entry) => sum + entry.quantity, 0)} cópias.`
     importPreview.value = null
   } catch (cause) {
@@ -403,10 +485,13 @@ function acceptImage(canvas: HTMLCanvasElement) {
   void identify(canvas)
 }
 
-onMounted(() => {
+onMounted(async () => {
   mobileQuery.addEventListener('change', updateMobileLayout)
-  try { binder.value = loadBinder(window.localStorage) }
+  try { guestBinder.value = loadBinder(window.localStorage); binder.value = guestBinder.value }
   catch (cause) { error.value = cause instanceof Error ? cause.message : 'Não foi possível carregar o fichário salvo.' }
+  try { const state = await accountRequest(); if (state.user) await acceptAccount(state, false) }
+  catch { /* A guest can keep scanning while the account server is unavailable. */ }
+  finally { accountLoading.value = false }
 })
 
 async function handleUpload(event: Event) {
@@ -470,6 +555,7 @@ onBeforeUnmount(() => {
       <div class="header-divider"></div>
       <div class="current-section"><ScanLine v-if="activePage === 'scanner'" :size="16" /><BookOpen v-else :size="16" />{{ activePage === 'scanner' ? 'Scanner' : 'Fichário' }}</div>
       <button v-if="!mobileLayout" class="header-nav" @click="activePage === 'scanner' ? goToBinder() : goToScanner()">{{ activePage === 'scanner' ? 'Fichário' : 'Voltar ao scanner' }}</button>
+      <button class="account-trigger" :disabled="binderBusy || accountLoading" :aria-label="accountUser ? `Conta de ${accountUser.username}` : 'Entrar ou criar conta'" @click="accountOpen = true"><UserRound :size="19" /><span>{{ accountUser ? accountUser.username : 'Entrar' }}</span></button>
       <span class="version-label">PRIMEIRO CAPÍTULO <span>v0.1</span></span>
     </header>
 
@@ -515,12 +601,16 @@ onBeforeUnmount(() => {
 
         <div v-if="!mobileLayout" class="how-it-works"><div><span class="step-icon"><Camera :size="19" /></span><div><h3>Mostre sua carta</h3><p>O contorno aparece automaticamente.</p></div></div><div><span class="step-icon"><ScanLine :size="19" /></span><div><h3>Segure por um instante</h3><p>A leitura começa sem precisar clicar.</p></div></div><div><span class="step-icon"><Sparkles :size="19" /></span><div><h3>Explore os detalhes</h3><p>Imagem, habilidades e formatos.</p></div></div></div>
       </template>
-      <CardBinder v-else :entries="binder" :compact="mobileLayout" :busy="binderBusy" @import-file="prepareBinderImport" @export-file="exportBinder" @quantity-change="changeBinderQuantity" @go-scanner="goToScanner" />
+      <template v-else>
+        <p class="binder-account-note">{{ accountLoading ? 'Carregando conta…' : accountUser ? `Fichário de ${accountUser.username} · salvo no servidor` : 'Fichário deste navegador' }}<button v-if="!accountUser" :disabled="accountLoading" @click="accountOpen = true">Entrar para salvar na conta</button></p>
+        <CardBinder :key="accountUser?.id ?? 'guest'" :entries="binder" :compact="mobileLayout" :busy="binderBusy || accountLoading" @import-file="prepareBinderImport" @export-file="exportBinder" @quantity-change="changeBinderQuantity" @go-scanner="goToScanner" />
+      </template>
     </main>
     <nav v-if="mobileLayout && !mobileCameraOpen && (activePage === 'binder' || !hasMobileOutcome)" class="mobile-tabbar" aria-label="Navegação principal"><button :class="{ active: activePage === 'scanner' }" :aria-current="activePage === 'scanner' ? 'page' : undefined" @click="goToScanner"><ScanLine :size="21" /><span>Scanner</span></button><button :class="{ active: activePage === 'binder' }" :aria-current="activePage === 'binder' ? 'page' : undefined" @click="goToBinder"><BookOpen :size="21" /><span>Fichário</span></button></nav>
 
     <footer v-if="!mobileLayout"><span class="footer-brand">mtg<span>.</span>hub</span><p>Feito para quem tem sempre mais uma carta para descobrir.</p><span class="privacy-note"><ShieldCheck :size="15" /> A foto é processada no seu navegador.</span></footer>
 
+    <AccountDialog v-if="accountOpen" :user="accountUser" :loading="accountLoading || binderBusy" :guest-count="guestBinder.length" :notice="accountNotice" @close="accountOpen = false" @authenticated="acceptAccount" @logged-out="loggedOut" @import-guest="importGuestBinder" @refresh="refreshAccount" />
     <Teleport to="body">
       <div v-if="saveDialogOpen && selected" class="app-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="save-dialog-title" @click.self="saveDialogOpen = false" @keydown.esc.stop="saveDialogOpen = false">
         <section class="app-modal">
@@ -528,15 +618,15 @@ onBeforeUnmount(() => {
           <p class="eyebrow"><span></span> FICHÁRIO</p>
           <h2 id="save-dialog-title">Salvar {{ selected.printed_name ?? selected.name }}</h2>
           <label for="save-quantity">Quantas cópias desta carta você tem?</label>
-          <input id="save-quantity" type="number" min="1" step="1" :value="saveQuantity || ''" @input="editSaveQuantity" />
+          <input id="save-quantity" :disabled="binderBusy || accountLoading" type="number" min="1" step="1" :value="saveQuantity || ''" @input="editSaveQuantity" />
           <p v-if="existingBinderEntry" class="modal-quantity-note">Você já tem {{ existingBinderEntry.quantity }} {{ existingBinderEntry.quantity === 1 ? 'cópia' : 'cópias' }} registrada(s). Se adicionar {{ saveQuantity }}, ficará com {{ futureBinderQuantity }}.</p>
           <div class="app-modal-actions">
             <button class="button secondary" @click="saveDialogOpen = false">Cancelar</button>
             <template v-if="existingBinderEntry">
-              <button class="button secondary" :disabled="!Number.isSafeInteger(saveQuantity) || saveQuantity < 1" @click="saveSelectedCard('set')">Definir como {{ saveQuantity }}</button>
-              <button class="button primary" :disabled="!Number.isSafeInteger(saveQuantity) || saveQuantity < 1" @click="saveSelectedCard('add')">Adicionar {{ saveQuantity }} (total {{ futureBinderQuantity }})</button>
+              <button class="button secondary" :disabled="binderBusy || accountLoading || !Number.isSafeInteger(saveQuantity) || saveQuantity < 1" @click="saveSelectedCard('set')">Definir como {{ saveQuantity }}</button>
+              <button class="button primary" :disabled="binderBusy || accountLoading || !Number.isSafeInteger(saveQuantity) || saveQuantity < 1" @click="saveSelectedCard('add')">Adicionar {{ saveQuantity }} (total {{ futureBinderQuantity }})</button>
             </template>
-            <button v-else class="button primary" :disabled="!Number.isSafeInteger(saveQuantity) || saveQuantity < 1" @click="saveSelectedCard('set')">Salvar {{ saveQuantity }} no Fichário</button>
+            <button v-else class="button primary" :disabled="binderBusy || accountLoading || !Number.isSafeInteger(saveQuantity) || saveQuantity < 1" @click="saveSelectedCard('set')">Salvar {{ saveQuantity }} no Fichário</button>
           </div>
         </section>
       </div>
@@ -549,8 +639,8 @@ onBeforeUnmount(() => {
           <p class="modal-quantity-note">O arquivo contém {{ importPreview.length }} cartas e {{ importCopyCount }} cópias. {{ importExistingCount ? `Já existem ${importExistingCount} cópias dessas cartas neste fichário.` : 'Nenhuma carta do arquivo está salva neste fichário.' }}</p>
           <div class="app-modal-actions">
             <button class="button secondary" @click="importPreview = null">Cancelar</button>
-            <button class="button secondary" @click="applyBinderImport('replace')">Substituir fichário</button>
-            <button class="button primary" @click="applyBinderImport('merge')">Somar quantidades</button>
+            <button class="button secondary" :disabled="binderBusy || accountLoading" @click="applyBinderImport('replace')">Substituir fichário</button>
+            <button class="button primary" :disabled="binderBusy || accountLoading" @click="applyBinderImport('merge')">Somar quantidades</button>
           </div>
         </section>
       </div>

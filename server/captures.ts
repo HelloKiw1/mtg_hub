@@ -3,6 +3,7 @@ import { mkdir, open, realpath, unlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Plugin } from 'vite'
 import { CAPTURE_ENDPOINT, captureNameError } from '../src/services/capture.ts'
+import { accountsMiddleware } from './accounts.ts'
 
 const MAX_BODY = 40 * 1024 * 1024
 
@@ -53,7 +54,9 @@ export async function writeCapturePair(root: string, payload: unknown): Promise<
 }
 
 export function captureMiddleware(root: string) {
+  const accounts = accountsMiddleware(root)
   return async (request: IncomingMessage, response: ServerResponse, next: () => void) => {
+    if (request.url?.split('?')[0] !== CAPTURE_ENDPOINT) { await accounts(request, response, next); return }
     if (request.url?.split('?')[0] !== CAPTURE_ENDPOINT) { next(); return }
     const reply = (status: number, body: object) => {
       response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -90,7 +93,7 @@ export function capturesPlugin(): Plugin {
   let root: string
   return {
     name: 'local-camera-captures',
-    configResolved(config) { root = config.root },
+    configResolved(config) { root = process.env.TCG_DATA_ROOT ? resolve(process.env.TCG_DATA_ROOT) : config.root },
     configureServer(server) { server.middlewares.use(captureMiddleware(root)) },
     configurePreviewServer(server) { server.middlewares.use(captureMiddleware(root)) },
   }

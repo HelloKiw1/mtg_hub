@@ -25,6 +25,7 @@ const props = withDefaults(defineProps<{
   capturePair?: CameraCapture | null
   binder?: boolean
   quantity?: number
+  saving?: boolean
 }>(), { quantity: 1 })
 const emit = defineEmits<{
   back: []
@@ -89,7 +90,7 @@ watch(pages, count => { page.value = Math.min(page.value, count - 1) })
       </section>
     </div>
     <footer class="showcase-actions">
-      <template v-if="binder"><QuantityStepper :quantity="quantity" @change="emit('quantity-change', $event)" /><button class="button secondary" @click="emit('scan')"><Camera :size="18" /> Escanear</button></template>
+      <template v-if="binder"><QuantityStepper :quantity="quantity" :disabled="saving" @change="emit('quantity-change', $event)" /><button class="button secondary" @click="emit('scan')"><Camera :size="18" /> Escanear</button></template>
       <template v-else><button class="button primary" @click="emit('save')"><BookOpen :size="17" /> Salvar no Fichário</button><button class="button secondary scan-another-button" @click="emit('scan')"><Camera :size="18" /><span>Outra carta</span></button></template>
     </footer>
     <Teleport to="body">

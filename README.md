@@ -4,7 +4,7 @@ Scanner de cartas de Magic: The Gathering em Vue 3, TypeScript e Vite.
 
 ## Executar
 
-Requer Node.js 22.12+ ou 24+ e npm.
+Requer Node.js 22.24+ ou 24+ e npm (com suporte a `node:sqlite`).
 
 ```sh
 npm install
@@ -40,7 +40,7 @@ npm run preview
 - Quando há várias candidatas, compara localmente a arte da captura com as imagens de referência do Scryfall, ordena as opções por semelhança e só seleciona automaticamente quando a diferença é clara.
 - Exibe imagem, nome, custo de mana, tipo, habilidades e texto de ambientação; edição, raridade, idioma e legalidades ficam no diálogo do ícone de informação.
 - Renderiza os símbolos de mana do custo e das habilidades com os SVGs oficiais do Scryfall e usa abreviações legíveis se essas imagens falharem. Permite consultar a versão oficial em português ou gerar uma tradução automática de cartas sem impressão localizada, e ampliar a captura usada na identificação.
-- Guarda cartas e quantidades no Fichário local do navegador. A coleção pode ser exportada ou importada em `.txt`; a importação permite somar quantidades ou substituir o fichário.
+- Permite criar conta, entrar, sair e alterar a senha. Cada conta tem seu fichário privado no SQLite do servidor, com ID Scryfall, nome e quantidade. O visitante mantém um fichário separado no navegador, com opção de copiá-lo explicitamente para a conta. A coleção pode ser exportada ou importada em `.txt`; a importação permite somar quantidades ou substituir o fichário. Veja [contas, banco e backup no Kiwiki](docs/contas.md).
 - Permite escolher entre resultados ambíguos, virar cartas de duas faces e corrigir o nome manualmente.
 - Mantém a captura atual durante a sessão da página. Recarregar ou fechar a página limpa a captura; uma nova captura substitui a anterior. A foto não é armazenada no Fichário. Ao confirmar **Salvar as duas imagens**, envia apenas essa dupla ao servidor local para gravá-la em `img`.
 

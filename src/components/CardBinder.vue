@@ -39,7 +39,7 @@ function selectImport(event: Event) {
   if (file) emit('importFile', file)
 }
 function setQuantity(quantity: number) {
-  if (selectedEntry.value) emit('quantityChange', selectedEntry.value.card.id, quantity)
+  if (selectedEntry.value && !props.busy) emit('quantityChange', selectedEntry.value.card.id, quantity)
 }
 function flipFace() {
   faceIndex.value = faceIndex.value === 0 ? 1 : 0
@@ -91,7 +91,7 @@ watch(() => props.entries, (entries) => {
 
     <Teleport to="body">
       <div v-if="selectedEntry" class="binder-detail-overlay" role="dialog" aria-modal="true" aria-label="Detalhes da carta no fichário" @click.self="closeDetails" @keydown.esc.stop="closeDetails">
-        <CardShowcase v-if="compact" binder :card="selectedEntry.card" :face="selectedFace" :image="selectedImage" :name="selectedFace?.printed_name ?? selectedFace?.name" :type-line="selectedFace?.printed_type_line ?? selectedFace?.type_line" :rules-text="selectedFace?.printed_text ?? selectedFace?.oracle_text" :flavor-text="selectedFace?.flavor_text" :quantity="selectedEntry.quantity" @back="closeDetails" @scan="closeDetails(); emit('goScanner')" @go-binder="closeDetails" @quantity-change="setQuantity" @flip="flipFace" />
+        <CardShowcase v-if="compact" binder :saving="busy" :card="selectedEntry.card" :face="selectedFace" :image="selectedImage" :name="selectedFace?.printed_name ?? selectedFace?.name" :type-line="selectedFace?.printed_type_line ?? selectedFace?.type_line" :rules-text="selectedFace?.printed_text ?? selectedFace?.oracle_text" :flavor-text="selectedFace?.flavor_text" :quantity="selectedEntry.quantity" @back="closeDetails" @scan="closeDetails(); emit('goScanner')" @go-binder="closeDetails" @quantity-change="setQuantity" @flip="flipFace" />
         <section v-else class="binder-detail-dialog">
           <button class="binder-dialog-close" aria-label="Fechar detalhes" @click="closeDetails"><X :size="22" /></button>
           <div class="binder-dialog-image">
@@ -107,7 +107,7 @@ watch(() => props.entries, (entries) => {
             <p v-if="selectedFace?.printed_text || selectedFace?.oracle_text" class="rules-text"><ManaText :text="selectedFace?.printed_text ?? selectedFace?.oracle_text" /></p>
             <p v-if="selectedFace?.flavor_text" class="flavor-text">{{ selectedFace.flavor_text }}</p>
             <div v-if="selectedFace?.power || selectedFace?.loyalty" class="stats-badge">{{ selectedFace.power ? `${selectedFace.power} / ${selectedFace.toughness}` : `Lealdade: ${selectedFace.loyalty}` }}</div>
-            <div class="binder-detail-quantity"><span>Quantidade no fichário</span><QuantityStepper :quantity="selectedEntry.quantity" @change="setQuantity" /></div>
+            <div class="binder-detail-quantity"><span>Quantidade no fichário</span><QuantityStepper :quantity="selectedEntry.quantity" :disabled="busy" @change="setQuantity" /></div>
             <a class="scryfall-link" :href="selectedEntry.card.scryfall_uri" target="_blank" rel="noopener noreferrer">Ver no Scryfall</a>
           </div>
         </section>

@@ -4,5 +4,8 @@ import { capturesPlugin } from './server/captures.ts'
 
 export default defineConfig({
   plugins: [vue(), capturesPlugin()],
-  server: { watch: { ignored: ['**/.qa/**'] } },
+  server: {
+    watch: { ignored: ['**/.qa/**', '**/.private/**'] },
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.private/**'] },
+  },
 })

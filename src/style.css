@@ -32,6 +32,40 @@ a { color: inherit; }
 .current-section { display: flex; gap: 9px; align-items: center; font-size: 14px; color: #b9c9bd; }
 .current-section svg { color: var(--accent); }
 .version-label { margin-left: auto; font-size: 11px; letter-spacing: 1.4px; color: #a2afa4; }
+.account-trigger { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 44px; max-width: 170px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: #1a281d; color: #dce9cf; }
+.account-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-trigger svg { flex-shrink: 0; }
+.binder-account-note { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; gap: 8px; margin: 12px 0 0; color: #a9baa0; font-size: 12px; }
+.binder-account-note button { min-height: 44px; padding: 5px 8px; background: transparent; color: #c6e49b; border: 0; text-decoration: underline; }
+.account-dialog { width: min(440px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 1px solid #526348; border-radius: 20px; background: #111d17; color: #e9eddf; box-shadow: 0 24px 90px #000a; overflow: auto; }
+.account-dialog::backdrop { background: #020705cc; backdrop-filter: blur(8px); }
+.account-dialog-content { display: flex; flex-direction: column; gap: 12px; padding: 22px; }
+.account-dialog header { display: flex; justify-content: space-between; align-items: center; }
+.account-symbol { display: grid; place-items: center; width: 44px; height: 44px; color: #c8e698; background: #263b28; border-radius: 12px; }
+.account-dialog h2 { margin: 0; font-size: 25px; overflow-wrap: anywhere; }
+.account-caption, .account-hint, .account-local-import p { color: #adbaa9; line-height: 1.5; font-size: 13px; }
+.account-dialog form, .account-dialog label, .account-local-import { display: flex; flex-direction: column; gap: 10px; }
+.account-dialog form { gap: 14px; }
+.account-dialog label { font-size: 13px; }
+.account-dialog input { width: 100%; min-height: 46px; min-width: 0; padding: 10px 12px; border: 1px solid #54664a; border-radius: 10px; background: #0b140e; color: #eef5e7; font-size: 16px; }
+.account-dialog .icon-button { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: 1px solid #526348; border-radius: 50%; background: transparent; color: inherit; }
+.account-dialog .button { width: 100%; min-height: 46px; white-space: normal; }
+.account-message { padding: 10px 12px; border: 1px solid #718659; border-radius: 10px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.account-local-import { padding: 12px; border: 1px solid #41553c; border-radius: 12px; }
+@media (max-width: 1024px) {
+  .mobile-app .account-trigger { max-width: 120px; font-size: 12px; }
+  .mobile-app .binder-account-note { margin: 0; font-size: 11px; }
+  .mobile-app .binder-account-note > button { max-width: 120px; font-size: 11px; }
+  .account-dialog-content { padding: 18px; gap: 10px; }
+}
+@media (max-height: 650px) {
+  .account-dialog-content { padding: 14px; gap: 8px; }
+  .account-dialog h2 { font-size: 22px; }
+  .account-dialog form { gap: 9px; }
+  .account-dialog label { gap: 6px; }
+  .account-dialog input, .account-dialog .button { min-height: 44px; }
+  .account-hint { font-size: 11px; }
+}
 .version-label > span { display: inline-block; margin-left: 10px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; letter-spacing: 0; font-size: 12px; }
 .page-intro { display: flex; justify-content: space-between; align-items: flex-end; padding: 47px 0 32px; gap: 20px; }
 .eyebrow { display: flex; align-items: center; gap: 9px; font-size: 11px; font-weight: 650; letter-spacing: 1.8px; color: #b7c5b9; }

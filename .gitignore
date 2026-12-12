@@ -5,3 +5,4 @@ dist/
 coverage/
 .qa/
 __pycache__/
+.private/

@@ -1,0 +1,66 @@
+import { nextTick } from 'vue'
+
+// Runs against the real account API in an isolated TCG_DATA_ROOT, never production.
+export async function runAccountFlow(app, fixture) {
+  const state = app._instance.setupState, checks = []
+  const wait = ms => new Promise(done => setTimeout(done, ms))
+  async function until(predicate, label) {
+    for (let i = 0; i < 1400; i++) { await nextTick(); if (predicate()) return; await wait(10) }
+    throw new Error(label + ' ' + JSON.stringify({ notice: state.accountNotice, error: state.error, text: document.querySelector('.account-dialog')?.textContent }))
+  }
+  const assert = (value, label) => { if (!value) throw new Error(label); checks.push(label) }
+  const actualFetch = globalThis.fetch
+  const card = { ...fixture, id: '72f9c5e0-cb56-4900-a12a-123456789abc', name: 'Lightning Bolt' }
+  globalThis.fetch = async (input, options) => {
+    if (String(input).startsWith('https://api.scryfall.com/cards/collection')) return new Response(JSON.stringify({ object: 'list', data: [card] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    return actualFetch(input, options)
+  }
+  const input = async (selector, value) => {
+    const control = document.querySelector(selector); if (!control) throw new Error('Missing ' + selector)
+    control.value = value; control.dispatchEvent(new Event('input', { bubbles: true })); await nextTick()
+  }
+  const clickText = async (text) => {
+    const button = [...document.querySelectorAll('.account-dialog button')].find(el => el.textContent.trim() === text)
+    if (!button) throw new Error('Missing button ' + text)
+    button.click(); await nextTick()
+  }
+  const open = async () => { state.accountOpen = true; await nextTick(); await until(() => document.querySelector('.account-dialog')?.open, 'Account dialog did not open') }
+  const submit = async (name, secret, register) => {
+    await input('#account-username', name); await input('#account-password', secret)
+    if (register) await input('#account-confirmation', secret)
+    const form = document.querySelector('.account-dialog form')
+    if (!form.checkValidity()) throw new Error('Invalid auth form')
+    form.requestSubmit()
+    await until(() => state.accountUser?.username === name && !state.accountLoading && !state.accountOpen, 'Authentication did not finish')
+  }
+  const suffix = crypto.randomUUID().slice(0, 8), first = 'qa_a_' + suffix, second = 'qa_b_' + suffix
+  const secret = 'teste seguro com 12345'
+  try {
+    await until(() => !state.accountLoading, 'Initial session did not finish')
+    const guest = [{ card, quantity: 2 }]
+    localStorage.setItem('mtg-hub:binder:v1', JSON.stringify(guest)); state.guestBinder = guest; state.binder = guest
+    await open(); await clickText('Ainda não tenho conta'); await submit(first, secret, true)
+    assert(state.binder.length === 0, 'New account does not inherit browser collection')
+    await open(); await clickText('Copiar fichário do navegador'); await clickText('Confirmar cópia para a conta')
+    await until(() => state.binder[0]?.quantity === 2 && !state.binderBusy, 'Guest copy did not finish')
+    assert(state.guestBinder[0].quantity === 2, 'Explicit copy preserves guest data')
+    await clickText('Sair da conta'); await until(() => !state.accountUser && !state.accountOpen, 'Logout did not finish')
+    assert(state.binder[0].quantity === 2, 'Logout restores separate browser collection')
+    await open(); await clickText('Ainda não tenho conta'); await submit(second, secret, true)
+    assert(state.binder.length === 0, 'Second account cannot see first account collection')
+    await open(); await clickText('Sair da conta'); await until(() => !state.accountUser && !state.accountOpen, 'Second logout failed')
+    await open(); await submit(first, secret, false)
+    assert(state.binder[0]?.quantity === 2, 'Login restores collection from real SQLite API')
+    state.activePage = 'binder'; await nextTick()
+    await state.changeBinderQuantity(card.id, 5)
+    assert(state.binder[0]?.quantity === 5 && !state.binderBusy, 'Quantity update is confirmed by server')
+    const stale = await actualFetch('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'collection', version: 0, entries: [] }) })
+    assert(stale.status === 409, 'Stale collection cannot overwrite newer changes')
+    await open(); await clickText('Atualizar fichário'); await until(() => !state.accountLoading, 'Refresh failed')
+    assert(state.binder[0]?.quantity === 5, 'Refresh preserves confirmed quantity')
+    await clickText('Sair da conta'); await until(() => !state.accountUser && !state.accountOpen, 'Final logout failed')
+    assert(JSON.parse(localStorage.getItem('mtg-hub:binder:v1'))[0].quantity === 2, 'Account changes never overwrite guest localStorage')
+    state.activePage = 'scanner'; await nextTick()
+    return checks
+  } finally { globalThis.fetch = actualFetch }
+}

@@ -1,6 +1,7 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body><div id="app"></div><script>addEventListener('error',e=>parent.postMessage({error:e.message,source:e.filename},location.origin));addEventListener('unhandledrejection',e=>parent.postMessage({error:String(e.reason)},location.origin));</script><script type="module">
 import {createApp,nextTick} from 'vue';import App from '/src/App.vue';import '/src/style.css';
 import {runMobileFlow} from '/scripts/mobile-flow.mjs';
+import {runAccountFlow} from '/scripts/account-flow.mjs';
 const params=new URLSearchParams(location.search),scenario=params.get('scenario')||'home';
 try{
  const image=document.createElement('canvas');image.width=630;image.height=880;const ctx=image.getContext('2d');ctx.fillStyle='#3c4939';ctx.fillRect(0,0,630,880);ctx.fillStyle='#c6ef98';ctx.font='24px serif';ctx.fillText('Teste de layout responsivo',30,60);const picture=image.toDataURL();
@@ -14,6 +15,8 @@ try{
  const app=createApp(App);app.mount('#app');await nextTick();const state=app._instance.setupState;
  let flowChecks;
  if(scenario==='mobile-flow')flowChecks=await runMobileFlow(app,card,image);
+ if(scenario==='account-flow')flowChecks=await runAccountFlow(app,card);
+ if(scenario.startsWith('account-')&&scenario!=='account-flow'){state.accountLoading=false;state.accountOpen=true;if(['account-profile','account-password'].includes(scenario))state.accountUser={id:'qa-layout',username:'usuario_com_nome_muito_comprido'};await nextTick();if(scenario==='account-register')find(app._instance.subTree,'AccountDialog').setupState.changeMode('register');if(scenario==='account-password')find(app._instance.subTree,'AccountDialog').setupState.changeMode('password');await nextTick();}
  function find(vnode,name){if(!vnode)return null;if(vnode.component){if(vnode.component.type.__name===name)return vnode.component;const found=find(vnode.component.subTree,name);if(found)return found}if(Array.isArray(vnode.children))for(const child of vnode.children){const found=find(child,name);if(found)return found}return null}
  if(scenario.startsWith('atlantis')||['result','arena','options','zoom','save','capture-export','info','reading','retry'].includes(scenario)){state.selected=['reading','retry'].includes(scenario)?null:card;state.captured=picture;state.capturePair={total:image,card:image};state.cardQuantity=999;state.busy=scenario==='reading';state.status='Lendo nome, custo, tipo e regras da carta para conferir a identificação';state.progress=65;state.error=scenario==='retry'?'Não foi possível identificar esta captura. Tente novamente ou corrija o nome.':'';await nextTick()}
  if(scenario==='reading')state.captured='/img/Atlantis%20Attacks_card.jpg';
