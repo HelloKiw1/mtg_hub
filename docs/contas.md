@@ -25,6 +25,8 @@ Em **Fichário → Decks**, cada usuário cria decks com nome (até 80 caractere
 
 É possível adicionar cartas do fichário ou buscar outras no Scryfall. Ter a carta não é requisito para incluí-la: imagem em cinza e borda vermelha indicam ausência; o contador em vermelho indica quantidade insuficiente. A comparação reúne impressões/idiomas da mesma carta por `oracle_id`, usando ID ou nome canônico quando esse campo estiver ausente. Cada deck compara independentemente com a coleção; montar ou excluir decks não altera as quantidades possuídas.
 
+A lista de adicionar cartas mostra a quantidade já incluída no deck, com controles de menos/mais e edição numérica. Zero remove a carta do deck. O contador acompanha a mesma carta entre edições e entre as abas do fichário e da busca. O contorno vermelho é aplicado à própria imagem, mantendo sua proporção; a quantidade de itens por página se adapta à altura disponível.
+
 O TXT usa `4 Lightning Bolt` em cada linha. A exportação inclui nome, descrição e capa em comentários JSON, preservando quebras de linha e caracteres especiais. A importação aceita uma lista simples, o formato exportado e o TXT antigo do fichário com IDs. Nomes são resolvidos exatamente: uma leitura aproximada não é aceita silenciosamente. Importar abre um deck novo para revisão; só **Salvar deck** persiste no servidor. Limites: 100 decks por conta, 500 cartas diferentes por deck e quantidades de 1 a 999.999.
 
 A migração de schema 1 para 2 é aditiva e transacional: cria as tabelas de decks e preserva usuários, senhas, sessões, fichários e versões. Leitura, gravação e exclusão sempre usam o usuário da sessão. A versão de cada deck impede sobrescritas ou exclusões por uma aba desatualizada. Excluir um deck remove somente seus vínculos de cartas.

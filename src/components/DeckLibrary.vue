@@ -4,7 +4,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Check, ChevronLeft, Chevro
 import type { MagicCard } from '../types'
 import type { BinderEntry } from '../services/binder'
 import type { DeckItem, DeckSummary, StoredDeck } from '../services/decks'
-import { addDeckCard, deckAvailability, deckColors, normalizedCardName, parseDeck, serializeDeck } from '../services/decks'
+import { addDeckCard, deckAvailability, deckColors, normalizedCardName, parseDeck, sameDeckCard, serializeDeck, toDeckItem } from '../services/decks'
 import { AccountError, accountRequest } from '../services/account'
 import { lookupCards, lookupCardsByIds } from '../services/scryfall'
 import ManaCost from './ManaCost.vue'
@@ -28,15 +28,17 @@ const searchResults = ref<MagicCard[]>([]), searching = ref(false), searchMessag
 const lifetime = new AbortController()
 const shortQuery = window.matchMedia('(orientation: portrait) and (max-height: 700px), (orientation: landscape) and (max-width: 740px)')
 const shortPortrait = ref(shortQuery.matches)
-const updateShortViewport = () => { shortPortrait.value = shortQuery.matches }
+const viewportHeight = ref(window.innerHeight), landscape = ref(window.innerWidth > window.innerHeight)
+const updateShortViewport = () => { shortPortrait.value = shortQuery.matches; viewportHeight.value = window.innerHeight; landscape.value = window.innerWidth > window.innerHeight }
 shortQuery.addEventListener('change', updateShortViewport)
+window.addEventListener('resize', updateShortViewport)
 let disposed = false
 const locked = computed(() => props.busy || loading.value || saving.value)
 const signal = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(30000)])
 const snapshot = (deck: StoredDeck) => JSON.stringify([deck.name, deck.description, deck.coverCardId, deck.entries])
 const dirty = computed(() => Boolean(active.value && snapshot(active.value) !== baseline.value))
 const availability = computed(() => deckAvailability(active.value?.entries ?? [], props.collection))
-const entrySize = computed(() => props.compact ? shortPortrait.value ? 2 : 3 : 6)
+const entrySize = computed(() => props.compact ? shortPortrait.value ? 2 : 3 : viewportHeight.value < 600 ? 2 : viewportHeight.value < 780 ? 4 : 6)
 const entryPages = computed(() => Math.max(1, Math.ceil(availability.value.length / entrySize.value)))
 const visibleEntries = computed(() => availability.value.slice(entryPage.value * entrySize.value, (entryPage.value + 1) * entrySize.value))
 const missingCount = computed(() => availability.value.reduce((total, row) => total + row.missing, 0))
@@ -44,8 +46,9 @@ const totalCount = computed(() => active.value?.entries.reduce((total, row) => t
 const colors = computed(() => deckColors(active.value?.entries ?? []))
 const availableSearch = computed(() => source.value === 'search' ? searchResults.value : props.collection.map((entry) => entry.card).filter((card) =>
   [card.name, card.printed_name].some((name) => normalizedCardName(name ?? '').includes(normalizedCardName(query.value)))))
-const searchPages = computed(() => Math.max(1, Math.ceil(availableSearch.value.length / 3)))
-const visibleSearch = computed(() => availableSearch.value.slice(searchPage.value * 3, searchPage.value * 3 + 3))
+const searchSize = computed(() => props.compact && (shortPortrait.value || landscape.value) ? 2 : 3)
+const searchPages = computed(() => Math.max(1, Math.ceil(availableSearch.value.length / searchSize.value)))
+const visibleSearch = computed(() => availableSearch.value.slice(searchPage.value * searchSize.value, (searchPage.value + 1) * searchSize.value))
 const cost = (values: string[]) => values.length ? values.map((value) => `{${value}}`).join('') : '{C}'
 const image = (id: string | null | undefined) => id ? cards.value.get(id)?.image_uris?.normal ?? cards.value.get(id)?.card_faces?.[0]?.image_uris?.normal ?? '' : ''
 const art = (id: string | null) => id ? cards.value.get(id)?.image_uris?.art_crop ?? image(id) : ''
@@ -61,6 +64,7 @@ watch(() => props.decks, (decks) => {
 }, { immediate: true })
 watch([query, source], () => { searchPage.value = 0; searchMessage.value = '' })
 watch(entryPages, (count) => { entryPage.value = Math.min(entryPage.value, count - 1) })
+watch(searchPages, (count) => { searchPage.value = Math.min(searchPage.value, count - 1) })
 function report(cause: unknown) {
   if (disposed) return
   error.value = cause instanceof Error ? cause.message : 'Não foi possível concluir a operação.'
@@ -135,12 +139,17 @@ async function search() {
   catch (cause) { searchMessage.value = cause instanceof Error ? cause.message : 'A busca falhou.' }
   finally { searching.value = false }
 }
-function add(card: MagicCard) {
-  if (!active.value) return
+function selectedEntry(card: MagicCard) { return active.value?.entries.find((entry) => sameDeckCard(entry, toDeckItem(card))) }
+function selectedQuantity(card: MagicCard) { return selectedEntry(card)?.quantity ?? 0 }
+function selectQuantity(card: MagicCard, value: number) {
+  if (!active.value || locked.value || !Number.isSafeInteger(value) || value < 0 || value > 999999) return
   try {
-    active.value.entries = addDeckCard(active.value.entries, card)
+    const existing = selectedEntry(card)
+    if (value === 0) { if (existing) remove(existing.id) }
+    else if (existing) quantity(existing.id, value)
+    else active.value.entries = addDeckCard(active.value.entries, card, value)
     remember([card]); active.value.coverCardId ??= active.value.entries[0]?.id ?? null
-    searchMessage.value = `${card.printed_name ?? card.name}: uma cópia adicionada.`
+    searchMessage.value = `${card.printed_name ?? card.name}: ${value} ${value === 1 ? 'cópia' : 'cópias'} no deck.`
   } catch (cause) { searchMessage.value = cause instanceof Error ? cause.message : 'Não foi possível adicionar.' }
 }
 function exportTxt() {
@@ -189,7 +198,7 @@ async function confirm() {
   } catch (cause) { confirmation.value?.close(); report(cause) }
   finally { saving.value = false }
 }
-onBeforeUnmount(() => { disposed = true; lifetime.abort(); shortQuery.removeEventListener('change', updateShortViewport) })
+onBeforeUnmount(() => { disposed = true; lifetime.abort(); shortQuery.removeEventListener('change', updateShortViewport); window.removeEventListener('resize', updateShortViewport) })
 </script>
 
 <template>
@@ -214,10 +223,10 @@ onBeforeUnmount(() => { disposed = true; lifetime.abort(); shortQuery.removeEven
         <header class="deck-editor-heading"><button class="deck-icon" :disabled="locked" aria-label="Voltar aos decks" @click="requestClose"><ArrowLeft :size="21" /></button><div><h2>{{ active.name }}</h2><p v-if="active.description">{{ active.description }}</p></div><button class="deck-icon" :disabled="locked" aria-label="Opções do deck" @click="options?.showModal()"><MoreHorizontal :size="22" /></button></header>
         <div class="deck-stats"><ManaCost :cost="cost(colors)" /><span>{{ totalCount }} cartas</span><span :class="{ 'deck-shortage': missingCount > 0 }">{{ missingCount ? `${missingCount} faltando` : totalCount ? 'Todas no fichário' : 'Deck vazio' }}</span></div>
         <p v-if="error" class="deck-notice deck-error" role="alert">{{ error }}</p><p v-else-if="notice" class="deck-notice" role="status">{{ notice }}</p>
-        <div v-if="active.entries.length" class="deck-entry-list" :style="{ '--deck-entry-rows': entrySize, '--deck-entry-columns': entrySize }">
+        <div v-if="active.entries.length" class="deck-entry-list" :style="{ '--deck-entry-rows': compact ? entrySize : Math.ceil(entrySize / 2), '--deck-entry-columns': entrySize }">
           <article v-for="row in visibleEntries" :key="row.entry.id" class="deck-entry" :class="{ 'deck-card-absent': row.absent, 'deck-card-short': row.missing > 0 }">
-            <div class="deck-entry-image"><img v-if="image(row.entry.id)" :src="image(row.entry.id)" :alt="row.entry.name" /><Layers v-else :size="28" /></div>
-            <div class="deck-entry-info"><strong :title="row.entry.name">{{ cards.get(row.entry.id)?.printed_name ?? row.entry.name }}</strong><span class="deck-owned" :class="{ 'deck-shortage': row.missing > 0 }" :aria-label="`${row.owned} de ${row.entry.quantity} cópias disponíveis no fichário`">{{ row.owned }} / {{ row.entry.quantity }} no fichário</span><QuantityStepper :quantity="row.entry.quantity" :disabled="locked" :label="`Quantidade de ${row.entry.name} no deck`" @change="quantity(row.entry.id, $event)" /></div>
+            <div class="deck-entry-image"><span class="deck-image-frame"><img v-if="image(row.entry.id)" :src="image(row.entry.id)" :alt="row.entry.name" /><Layers v-else :size="28" /></span></div>
+            <div class="deck-entry-info"><strong :title="row.entry.name">{{ cards.get(row.entry.id)?.printed_name ?? row.entry.name }}</strong><span class="deck-owned" :class="{ 'deck-shortage': row.missing > 0 }" :aria-label="`${row.owned} de ${row.entry.quantity} cópias disponíveis no fichário`">{{ row.owned }} / {{ row.entry.quantity }} no fichário</span><QuantityStepper :quantity="row.entry.quantity" :max="999999" :disabled="locked" :label="`Quantidade de ${row.entry.name} no deck`" @change="quantity(row.entry.id, $event)" /></div>
             <div class="deck-entry-actions"><button class="deck-icon" :class="{ 'deck-is-cover': active.coverCardId === row.entry.id }" :disabled="locked" :aria-label="`Usar ${row.entry.name} como capa`" :aria-pressed="active.coverCardId === row.entry.id" @click="cover(row.entry.id)"><Star :size="18" /></button><button class="deck-icon" :disabled="locked" :aria-label="`Remover ${row.entry.name} do deck`" @click="remove(row.entry.id)"><Trash2 :size="17" /></button></div>
           </article>
         </div>
@@ -228,7 +237,23 @@ onBeforeUnmount(() => { disposed = true; lifetime.abort(); shortQuery.removeEven
     </dialog>
     <dialog ref="options" class="deck-popup" aria-label="Opções do deck"><div><header><h2>Seu deck</h2><button class="deck-icon" aria-label="Fechar opções do deck" @click="options?.close()"><X :size="20" /></button></header><button class="button secondary" @click="editMetadata">Editar nome e descrição</button><button class="button secondary" @click="exportTxt"><ArrowUpFromLine :size="18" /> Exportar TXT</button><p class="account-hint">Use a estrela de uma carta para torná-la a capa.</p><button class="button secondary deck-delete" @click="askDelete"><Trash2 :size="18" /> Excluir deck</button></div></dialog>
     <dialog ref="metadata" class="deck-popup" aria-labelledby="deck-metadata-title"><form @submit.prevent="applyMetadata"><header><h2 id="deck-metadata-title">Sobre o deck</h2><button type="button" class="deck-icon" aria-label="Fechar edição do deck" @click="metadata?.close()"><X :size="20" /></button></header><label for="deck-name">Nome<input id="deck-name" v-model="nameDraft" maxlength="80" required /></label><label for="deck-description">Descrição<textarea id="deck-description" v-model="descriptionDraft" maxlength="2000" rows="3"></textarea></label><button class="button primary">Confirmar</button></form></dialog>
-    <dialog ref="adding" class="deck-add-dialog" :class="{ compact }" aria-label="Adicionar cartas ao deck"><section><header><h2>Adicionar cartas</h2><button class="deck-icon" aria-label="Fechar busca de cartas" @click="adding?.close()"><X :size="20" /></button></header><nav class="binder-tabs" aria-label="Origem das cartas"><button :class="{ active: source === 'owned' }" @click="source = 'owned'">No fichário</button><button :class="{ active: source === 'search' }" @click="source = 'search'">Buscar carta</button></nav><form class="deck-card-search" @submit.prevent="search"><label class="sr-only" for="deck-card-query">Nome da carta para o deck</label><input id="deck-card-query" v-model="query" placeholder="Nome em português ou inglês" maxlength="120" /><button v-if="source === 'search'" class="deck-icon" :disabled="searching || query.trim().length < 3" aria-label="Buscar carta para adicionar" type="submit"><LoaderCircle v-if="searching" :size="20" class="spinning" /><Search v-else :size="20" /></button></form><p class="deck-search-message" role="status">{{ searchMessage || (source === 'search' ? 'Busque também cartas que ainda não tem.' : 'Toque para adicionar uma cópia ao deck.') }}</p><div class="deck-search-results"><button v-for="card in visibleSearch" :key="card.id" :aria-label="`Adicionar ${card.printed_name ?? card.name} ao deck`" @click="add(card)"><img v-if="image(card.id)" :src="image(card.id)" alt="" /><span>{{ card.printed_name ?? card.name }}<small>{{ card.type_line }}</small></span><Plus :size="20" /></button><p v-if="!visibleSearch.length && source === 'owned'" class="account-hint">Nenhuma carta no fichário com esse nome. Use Buscar carta.</p></div><nav class="mobile-pagination" aria-label="Resultados da busca de cartas"><button :disabled="searchPage === 0" aria-label="Resultados anteriores" @click="searchPage--"><ChevronLeft :size="20" /></button><span>{{ searchPage + 1 }} / {{ searchPages }}</span><button :disabled="searchPage + 1 >= searchPages" aria-label="Próximos resultados" @click="searchPage++"><ChevronRight :size="20" /></button></nav></section></dialog>
+    <dialog ref="adding" class="deck-add-dialog" :class="{ compact }" aria-label="Adicionar cartas ao deck">
+      <section>
+        <header><h2>Adicionar cartas</h2><button class="deck-icon" aria-label="Fechar busca de cartas" @click="adding?.close()"><X :size="20" /></button></header>
+        <nav class="binder-tabs" aria-label="Origem das cartas"><button :class="{ active: source === 'owned' }" @click="source = 'owned'">No fichário</button><button :class="{ active: source === 'search' }" @click="source = 'search'">Buscar carta</button></nav>
+        <form class="deck-card-search" @submit.prevent="search"><label class="sr-only" for="deck-card-query">Nome da carta para o deck</label><input id="deck-card-query" v-model="query" placeholder="Nome em português ou inglês" maxlength="120" /><button v-if="source === 'search'" class="deck-icon" :disabled="searching || query.trim().length < 3" aria-label="Buscar carta para adicionar" type="submit"><LoaderCircle v-if="searching" :size="20" class="spinning" /><Search v-else :size="20" /></button></form>
+        <p class="deck-search-message" role="status">{{ searchMessage || 'Ajuste a quantidade de cópias no deck.' }}</p>
+        <div class="deck-search-results" :style="{ '--deck-search-rows': searchSize }">
+          <article v-for="card in visibleSearch" :key="card.id" class="deck-search-card">
+            <img v-if="image(card.id)" :src="image(card.id)" alt="" />
+            <Layers v-else :size="30" />
+            <div class="deck-search-info"><strong :title="card.printed_name ?? card.name">{{ card.printed_name ?? card.name }}</strong><small :title="card.type_line">{{ card.type_line }}</small><QuantityStepper :quantity="selectedQuantity(card)" :min="0" :max="999999" :disabled="locked" :label="`Quantidade de ${card.printed_name ?? card.name} no deck`" @change="selectQuantity(card, $event)" /></div>
+          </article>
+          <p v-if="!visibleSearch.length && source === 'owned'" class="account-hint">Nenhuma carta no fichário com esse nome. Use Buscar carta.</p>
+        </div>
+        <nav class="mobile-pagination" aria-label="Resultados da busca de cartas"><button :disabled="searchPage === 0" aria-label="Resultados anteriores" @click="searchPage--"><ChevronLeft :size="20" /></button><span>{{ searchPage + 1 }} / {{ searchPages }}</span><button :disabled="searchPage + 1 >= searchPages" aria-label="Próximos resultados" @click="searchPage++"><ChevronRight :size="20" /></button></nav>
+      </section>
+    </dialog>
     <dialog ref="confirmation" class="deck-popup" aria-labelledby="deck-confirm-title" @cancel.prevent="!saving && confirmation?.close()"><div><h2 id="deck-confirm-title">{{ confirmAction === 'delete' ? 'Excluir este deck?' : 'Sair sem salvar?' }}</h2><p>{{ confirmAction === 'delete' ? 'As cartas do seu fichário serão preservadas.' : 'As alterações feitas desde o último salvamento serão descartadas.' }}</p><button class="button secondary" :disabled="saving" @click="confirmation?.close()">Continuar editando</button><button class="button primary" :disabled="saving" @click="confirm">{{ confirmAction === 'delete' ? 'Excluir deck' : 'Descartar alterações' }}</button></div></dialog>
   </Teleport>
 </template>
