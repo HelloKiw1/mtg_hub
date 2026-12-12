@@ -27,7 +27,7 @@ async function runCase({width,height,scenario}) {
   for (const [key, value] of Object.entries({ width, height, scenario })) url.searchParams.set(key, String(value))
   let stdout = '', stderr = ''
   try {
-    const captured = await exec(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`, `--window-size=${Math.max(500,width)},${height+140}`, '--timeout=12000', '--virtual-time-budget=5000', '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND,MAP fonts.gstatic.com ~NOTFOUND,MAP svgs.scryfall.io ~NOTFOUND', '--dump-dom', `--screenshot=${resolve(output,id+'.png')}`, url.href], { windowsHide: true, timeout: 25000, maxBuffer: 8*1024*1024 })
+    const captured = await exec(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`, `--window-size=${Math.max(500,width)},${height+140}`, '--timeout=12000', `--virtual-time-budget=${scenario === 'mobile-flow' ? 15000 : 5000}`, '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND,MAP fonts.gstatic.com ~NOTFOUND,MAP svgs.scryfall.io ~NOTFOUND', '--dump-dom', `--screenshot=${resolve(output,id+'.png')}`, url.href], { windowsHide: true, timeout: 25000, maxBuffer: 8*1024*1024 })
     stdout = captured.stdout; stderr = captured.stderr
   } catch (error) { stdout = error.stdout ?? ''; stderr = error.stderr ?? String(error) }
   const raw = stdout.match(/<pre id="report">([\s\S]*?)<\/pre>/)?.[1]

@@ -8,8 +8,8 @@ export async function runMobileFlow(app, card, picture) {
   let allowDetection = false, denyPermission = false, detectionRequests = 0
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
   async function until(predicate, message) {
-    for (let i = 0; i < 200; i++) { await nextTick(); if (predicate()) return; await wait(10) }
-    throw new Error(message)
+    for (let i = 0; i < 500; i++) { await nextTick(); if (predicate()) return; await wait(10) }
+    throw new Error(message + ' ' + JSON.stringify({ busy: state.busy, status: state.status, error: state.error }))
   }
   function assert(value, message) { if (!value) throw new Error(message); checks.push(message) }
   function find(vnode) {
@@ -100,9 +100,17 @@ export async function runMobileFlow(app, card, picture) {
     await wait(80); await nextTick()
     let abilityPages = 0
     while (true) {
-      const overflowing = [...document.querySelectorAll('.ability-note p')].filter(el => el.scrollHeight > el.clientHeight + 2)
+      const overflowing = [...document.querySelectorAll('.ability-note-text')].filter(el => el.scrollHeight > el.clientHeight + 2)
       if(overflowing.length) throw new Error('Ability content exceeds its panel: '+JSON.stringify(overflowing.map(el=>({text:el.innerText,height:el.clientHeight,scroll:el.scrollHeight,stage:document.querySelector('.showcase-note-stage').getBoundingClientRect().height}))))
       assert(true, 'Ability page ' + (++abilityPages) + ' fits without scrolling')
+      const abilityButton = document.querySelector('button.ability-note')
+      const completeText = document.querySelector('.ability-note-text').textContent
+      abilityButton.click(); await nextTick()
+      const abilityDialog = document.querySelector('.ability-text-dialog[open]'), dialogBounds = abilityDialog?.getBoundingClientRect()
+      assert(dialogBounds?.top === 0 && dialogBounds.left === 0 && Math.abs(dialogBounds.height-innerHeight)<1 && Math.abs(dialogBounds.width-innerWidth)<1, 'Ability '+abilityPages+' expands across the viewport')
+      assert(abilityDialog.querySelector('.ability-text-content').textContent === completeText, 'Expanded ability '+abilityPages+' preserves its complete text')
+      abilityDialog.querySelector('[aria-label="Fechar texto ampliado"]').click(); await nextTick()
+      assert(!document.querySelector('.ability-text-dialog[open]') && document.activeElement === abilityButton, 'Closing ability '+abilityPages+' returns to its original panel')
       const next = document.querySelector('[aria-label="Próximas habilidades"]')
       if (next.disabled) break
       if (abilityPages > 100) throw new Error('Ability pagination did not terminate')

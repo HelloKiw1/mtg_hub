@@ -7,7 +7,7 @@ Verificação realizada em 11/12/2026 com Chrome headless no Windows. **Os 91 ce
 - Fluxo próprio até 1024 pixels: início enxuto e navegação inferior entre Scanner e Fichário. A câmera preenche o viewport do site, com sair, trocar de câmera, flash, obturador maior e uma instrução curta; não usa a API de fullscreen do navegador. A guia inicial desaparece quando existe um contorno detectado, sem prender a carta ao centro da tela.
 - Uma captura por leitura no celular: ao obter a foto, encerra os tracks de vídeo, o detector e o acompanhamento; o OCR continua na imagem salva. Uma resposta atrasada da câmera não substitui o resultado. O vídeo só volta por ação explícita em **Escanear outra carta** ou **Voltar à câmera** durante a seleção manual.
 - Troca pelas câmeras reais retornadas pelo navegador depois da permissão, usando o identificador do dispositivo. Libera a câmera anterior antes de abrir a seguinte e mantém a escolha para a próxima captura. Com apenas uma câmera disponível, a troca fica desabilitada. Uma solicitação de câmera que termine depois de sair da tela tem seus tracks encerrados.
-- Resultado inspirado nas referências do MTG Arena da pasta `preview`: carta com sombra, fundo desfocado/escurecido e painéis separados para habilidades e ambientação. Em pé, a carta fica acima dos painéis; na horizontal, à esquerda. Salvar e escanear outra permanecem visíveis. As habilidades são paginadas conforme o espaço medido, preservando todo o texto, e a imagem pode ser ampliada. A mesma apresentação aparece nos detalhes do fichário.
+- Resultado inspirado nas referências do MTG Arena da pasta `preview`: carta com sombra, fundo desfocado/escurecido e painéis separados para habilidades e ambientação. Em pé, a carta fica acima dos painéis; na horizontal, à esquerda. Salvar e escanear outra permanecem visíveis. Cada página mantém uma habilidade inteira, com fonte medida para caber no painel. Nome e manas ficam na mesma linha e o tipo tem maior destaque. Tocar no painel abre a habilidade em tela inteira, com texto maior; a imagem também pode ser ampliada. A mesma apresentação aparece nos detalhes do fichário.
 - Sugestões e fichário mostram quatro cartas por página, com imagens e navegação de 44 pixels. A busca manual abre uma tela própria. Tradução, metadados, foto capturada e exportação continuam acessíveis em **Mais opções**.
 - Flash contínuo com `getCapabilities().torch` e `applyConstraints`: disponível apenas quando a câmera e o navegador oferecem esse recurso. Inicia desligado ao abrir/trocar a câmera e acompanha a liberação do stream. Erros de ativação não exibem um estado ligado falso; uma resposta atrasada não altera outra câmera.
 - Símbolos de mana mantêm os SVGs do Scryfall e usam uma abreviação local legível se a imagem externa falhar.
@@ -38,6 +38,16 @@ Além da matriz, a integração em 320 × 568, 390 × 844 e 844 × 390 executa o
 Após os ajustes finais de medição e paginação, resultado e detalhes do fichário passaram novamente nos sete tamanhos (14 casos). Mais nove verificações cobrem composição com a foto local de Kree Sentinel, opções e ampliação nos três tamanhos de integração. Relatórios locais: `.qa/responsive/mobile-reviewed-results.json`, `result-reviewed-results.json` e `interactions-reviewed-results.json`. A foto de `img` é apenas lida pelo cenário visual; os arquivos originais permanecem intactos.
 
 ## Como repetir
+
+### Agrupamento e leitura ampliada
+
+O ajuste posterior do resultado removeu a divisão de habilidades por quantidade de caracteres. A instrução de escolha e suas opções com marcadores agora formam um único painel, inclusive em português; lembretes entre parênteses e continuações também permanecem junto ao texto correspondente. Atlantis Attacks apresenta exatamente dois painéis: trabalho em equipe e a escolha com os dois efeitos. Habilidades independentes e ambientação continuam separadas.
+
+Validação deste ajuste: **144 testes unitários**, **30 cenários de layout** e três fluxos de integração passaram. Os 30 cenários cobrem resultado com nome longo, detalhes do fichário, Atlantis Attacks, seu segundo painel em português e o texto ampliado em 320 × 568, 360 × 640, 390 × 844, 430 × 932, 768 × 1024 e 844 × 390. Os fluxos conferem texto completo em todas as páginas, abertura em toda a área disponível e retorno ao mesmo painel/foco ao fechar. A espera do OCR simulado foi ampliada para não disputar com importações assíncronas durante a execução concorrente dos navegadores.
+
+Relatórios locais: `.qa/responsive/ability-final-results.json` e `.qa/responsive/ability-flow-results.json`. O ajuste da fonte usa a altura real do texto e dos símbolos de mana. Textos excepcionalmente extensos podem manter rolagem interna no painel ao atingir a fonte mínima; a leitura ampliada preserva o conteúdo e permite rolar textos maiores que a tela.
+
+### Executar as verificações
 
 Requer Node.js 24, dependências instaladas e Chrome. O script não instala pacotes nem usa o perfil pessoal do navegador. Com o servidor de desenvolvimento já aberto, informe sua URL em outro terminal PowerShell:
 

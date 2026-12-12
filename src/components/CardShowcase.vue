@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, BookOpen, Camera, Check, ChevronLeft, ChevronRight, Eye, Feather, Heart, Image, Languages, LoaderCircle, MoreHorizontal, Quote, RotateCw, ScrollText, Shield, Skull, Target, X } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
+import { ArrowLeft, BookOpen, Camera, Check, ChevronLeft, ChevronRight, Image, Languages, LoaderCircle, MoreHorizontal, RotateCw, Shield, X } from '@lucide/vue'
 import type { MagicCard, CardFace } from '../types'
 import type { CameraCapture } from '../services/capture'
-import { cardAbilityPanels, paginateAbilityPanels } from '../services/cardPresentation'
+import { cardAbilityPanels } from '../services/cardPresentation'
+import AbilityNote from './AbilityNote.vue'
 import ManaCost from './ManaCost.vue'
-import ManaText from './ManaText.vue'
 import CardReferenceInfo from './CardReferenceInfo.vue'
 import CaptureExport from './CaptureExport.vue'
 import QuantityStepper from './QuantityStepper.vue'
@@ -37,22 +37,12 @@ const emit = defineEmits<{
   'quantity-change': [quantity: number]
 }>()
 const page = ref(0)
-const noteStage = ref<HTMLElement | null>(null)
 const optionsDialog = ref<HTMLDialogElement | null>(null)
 const imageDialog = ref<HTMLDialogElement | null>(null)
 const imageFailed = ref(false)
-const noteWidth = ref(320), noteHeight = ref(180)
-let observer: ResizeObserver | null = null
-const icons = { flying: Feather, vigilance: Eye, reach: Target, lifelink: Heart, deathtouch: Skull, rules: ScrollText, flavor: Quote }
-const basePanels = computed(() => cardAbilityPanels(props.rulesText, props.flavorText))
-const pageSize = computed(() => basePanels.value.length > 1 && (noteHeight.value >= 220 || noteHeight.value >= 200 && basePanels.value.every(panel => panel.kind === 'keyword')) ? 2 : 1)
-const characterLimit = computed(() => {
-  const lines = Math.max(1, Math.floor((noteHeight.value / pageSize.value - 48) / 20))
-  return Math.max(24, Math.floor(lines * Math.max(8, (noteWidth.value - 56) / 7.5) * .9))
-})
-const panels = computed(() => paginateAbilityPanels(basePanels.value, characterLimit.value))
-const pages = computed(() => Math.max(1, Math.ceil(panels.value.length / pageSize.value)))
-const visiblePanels = computed(() => panels.value.slice(page.value * pageSize.value, (page.value + 1) * pageSize.value))
+const panels = computed(() => cardAbilityPanels(props.rulesText, props.flavorText))
+const pages = computed(() => Math.max(1, panels.value.length))
+const visiblePanel = computed(() => panels.value[page.value])
 const scene = computed(() => props.face?.image_uris?.art_crop ?? props.card.image_uris?.art_crop ?? props.image)
 const stats = computed(() => props.face?.power !== undefined ? `${props.face.power} / ${props.face.toughness}` : props.face?.loyalty !== undefined ? `Lealdade ${props.face.loyalty}` : '')
 function openOptions() { optionsDialog.value?.showModal() }
@@ -60,17 +50,6 @@ function openImage() { imageDialog.value?.showModal() }
 function showCapture() { optionsDialog.value?.close(); emit('preview') }
 watch(() => [props.card.id, props.image, props.rulesText, props.flavorText], () => { page.value = 0; imageFailed.value = false })
 watch(pages, count => { page.value = Math.min(page.value, count - 1) })
-onMounted(async () => {
-  await nextTick()
-  const initialBounds = noteStage.value?.getBoundingClientRect()
-  if (initialBounds) { noteWidth.value = initialBounds.width; noteHeight.value = initialBounds.height }
-  observer = new ResizeObserver(entries => {
-    const bounds = entries[0]?.contentRect
-    if (bounds) { noteWidth.value = bounds.width; noteHeight.value = bounds.height }
-  })
-  if (noteStage.value) observer.observe(noteStage.value)
-})
-onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
@@ -91,15 +70,12 @@ onBeforeUnmount(() => observer?.disconnect())
         <button v-if="card.card_faces?.length === 2" class="showcase-face-button" @click="emit('flip')"><RotateCw :size="15" /> Virar carta</button>
       </div>
       <section class="showcase-information" aria-label="Informações e habilidades">
-        <div class="showcase-card-heading"><h1>{{ name ?? card.printed_name ?? card.name }}</h1><ManaCost :cost="face?.mana_cost" /></div>
+        <div class="showcase-card-heading" :class="{ 'showcase-long-name': (name ?? card.printed_name ?? card.name).length > 32 }"><h1>{{ name ?? card.printed_name ?? card.name }}</h1><ManaCost :cost="face?.mana_cost" /></div>
         <p class="showcase-type">{{ typeLine }}</p>
-        <div ref="noteStage" class="showcase-note-stage">
-          <div class="showcase-notes" :style="{ gridTemplateRows: `repeat(${pageSize}, minmax(0, 1fr))` }" aria-live="polite" aria-atomic="true">
-            <section v-for="(panel, index) in visiblePanels" :key="`${page}-${index}-${panel.text}`" class="ability-note" :class="panel.kind">
-              <component :is="icons[panel.icon as keyof typeof icons] ?? ScrollText" :size="24" :stroke-width="1.5" aria-hidden="true" />
-              <div><h2>{{ panel.title }}<small v-if="panel.continuation"> · continuação</small></h2><p><ManaText :text="panel.text" /></p></div>
-            </section>
-            <section v-if="!panels.length" class="ability-note no-abilities"><Shield :size="23" /><div><h2>Sem habilidades de texto</h2><p>Consulte a imagem da carta.</p></div></section>
+        <div class="showcase-note-stage">
+          <div class="showcase-notes" aria-live="polite" aria-atomic="true">
+            <AbilityNote v-if="visiblePanel" :panel="visiblePanel" :card-name="name ?? card.printed_name ?? card.name" />
+            <section v-else class="ability-note no-abilities"><Shield :size="23" /><span class="ability-note-copy"><span class="ability-note-heading">Sem habilidades de texto</span><span>Consulte a imagem da carta.</span></span></section>
           </div>
         </div>
         <div class="showcase-note-footer">

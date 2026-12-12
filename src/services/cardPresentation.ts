@@ -3,7 +3,6 @@ export interface AbilityPanel {
   title: string
   text: string
   icon: string
-  continuation?: boolean
 }
 
 // Short explanations; only exact, standalone keyword lines use this glossary.
@@ -18,9 +17,25 @@ const keywords: Record<string, [string, string, string]> = {
 const aliases: Record<string, string> = { voar: 'flying', vigilancia: 'vigilance', alcance: 'reach', 'vinculo com a vida': 'lifelink', 'toque mortifero': 'deathtouch' }
 const key = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/\.$/, '')
 
+// Scryfall puts modal options on separate lines. Their introduction, options
+// and reminder text still describe a single ability, regardless of screen size.
+function abilityParagraphs(rules: string): string[] {
+  const paragraphs: string[] = []
+  let openParentheses = 0
+  for (const line of rules.split(/\r?\n/).map(value => value.trim()).filter(Boolean)) {
+    const option = /^(?:[•●▪‣·*]\s*|[-–—]\s+|\d+[.)]\s+|\+\s*\{)/u.test(line)
+    const continuation = /^(?:then\b|if you do\b|if you don't\b|otherwise\b|em seguida\b|depois disso\b|se fizer isso\b|se não fizer isso\b|caso contrário\b)/iu.test(line)
+    if (paragraphs.length && (option || openParentheses > 0 || line.startsWith('(') || continuation)) {
+      paragraphs[paragraphs.length - 1] += '\n' + line
+    } else paragraphs.push(line)
+    openParentheses = Math.max(0, openParentheses + [...line.matchAll(/\(/g)].length - [...line.matchAll(/\)/g)].length)
+  }
+  return paragraphs
+}
+
 export function cardAbilityPanels(rules = '', flavor = ''): AbilityPanel[] {
   const panels: AbilityPanel[] = []
-  for (const paragraph of rules.split(/\n+/).map(line => line.trim()).filter(Boolean)) {
+  for (const paragraph of abilityParagraphs(rules)) {
     const names = paragraph.replace(/\s*\([^)]*\)\s*$/, '').split(/,\s*/).map(name => aliases[key(name)] ?? key(name))
     if (names.length && names.every(name => keywords[name])) {
       for (const name of names) {
@@ -31,22 +46,4 @@ export function cardAbilityPanels(rules = '', flavor = ''): AbilityPanel[] {
   }
   if (flavor.trim()) panels.push({ kind: 'flavor', title: 'Ambientação', text: flavor.trim(), icon: 'flavor' })
   return panels
-}
-
-export function paginateAbilityPanels(panels: AbilityPanel[], limit: number): AbilityPanel[] {
-  const result: AbilityPanel[] = []
-  for (const panel of panels) {
-    const words = panel.text.match(/\S+/gu) ?? []
-    let text = '', continuation = false
-    for (const word of words) {
-      if (text && text.length + word.length + 1 > limit) {
-        result.push({ ...panel, text, continuation })
-        continuation = true
-        text = ''
-      }
-      text += (text ? ' ' : '') + word
-    }
-    if (text) result.push({ ...panel, text, continuation })
-  }
-  return result
 }
