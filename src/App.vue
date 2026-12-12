@@ -488,13 +488,15 @@ onBeforeUnmount(() => {
           <section v-show="!mobileLayout || cameraViewfinder || !hasMobileOutcome" class="scanner-panel" aria-label="Scanner de cartas">
             <div v-if="!mobileLayout" class="panel-heading"><div class="heading-with-icon"><ScanLine :size="18" /><h2 id="scanner-title">Scanner de cartas</h2></div><span class="small-badge">Uma carta por vez</span></div>
 
-            <LiveCamera ref="liveCamera" :busy="busy" :immersive="mobileLayout" :result-name="selected?.printed_name ?? selected?.name ?? ''" @capture="handleLiveCapture" @active="cameraActive = $event" @starting="cameraStarting = $event" @viewfinder="cameraViewfinder = $event" @error="error = $event" @cancel="cancelLookup" />
+            <LiveCamera ref="liveCamera" :busy="busy" :immersive="mobileLayout" :result-name="selected?.printed_name ?? selected?.name ?? ''" @capture="handleLiveCapture" @active="cameraActive = $event" @starting="cameraStarting = $event" @viewfinder="cameraViewfinder = $event" @error="error = $event" @cancel="cancelLookup">
+              <template #home-actions><button class="button secondary home-upload-button" :disabled="busy || cameraStarting" @click="upload?.click()"><ImagePlus :size="17" /> Enviar foto</button></template>
+            </LiveCamera>
 
-            <div v-show="!mobileCameraOpen" class="scanner-controls">
+            <div v-if="!mobileLayout" v-show="!mobileCameraOpen" class="scanner-controls">
               <div v-if="!mobileLayout" class="automatic-mode" :class="{ enabled: cameraActive }"><ScanLine :size="21" /><div><strong>{{ cameraActive ? 'Detecção automática ativada' : 'Leitura automática pela câmera' }}</strong><p v-if="busy && captured">Captura salva. Você já pode retirar a carta da câmera.</p><p v-else-if="!cameraActive">O contorno acompanha a carta e a captura começa sozinha.</p></div></div>
               <div class="secondary-actions"><button class="button secondary" :disabled="busy || cameraStarting" @click="upload?.click()"><ImagePlus :size="17" /> Enviar foto</button><span v-if="!cameraActive" class="upload-formats">JPG, PNG ou WebP · até 15 MB</span></div>
-              <input ref="upload" class="sr-only" type="file" accept="image/*" aria-label="Enviar foto de uma carta" @change="handleUpload" />
             </div>
+            <input ref="upload" class="sr-only" type="file" accept="image/*" aria-label="Enviar foto de uma carta" @change="handleUpload" />
 
             <div v-if="!mobileLayout" class="capture-tip"><Info :size="17" /><p>Uma boa luz faz toda a diferença. Deixe o nome visível e evite reflexos no plástico.</p></div>
           </section>

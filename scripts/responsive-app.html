@@ -16,6 +16,9 @@ try{
  if(scenario==='mobile-flow')flowChecks=await runMobileFlow(app,card,image);
  function find(vnode,name){if(!vnode)return null;if(vnode.component){if(vnode.component.type.__name===name)return vnode.component;const found=find(vnode.component.subTree,name);if(found)return found}if(Array.isArray(vnode.children))for(const child of vnode.children){const found=find(child,name);if(found)return found}return null}
  if(scenario.startsWith('atlantis')||['result','arena','options','zoom','save','capture-export','info','reading','retry'].includes(scenario)){state.selected=['reading','retry'].includes(scenario)?null:card;state.captured=picture;state.capturePair={total:image,card:image};state.cardQuantity=999;state.busy=scenario==='reading';state.status='Lendo nome, custo, tipo e regras da carta para conferir a identificação';state.progress=65;state.error=scenario==='retry'?'Não foi possível identificar esta captura. Tente novamente ou corrija o nome.':'';await nextTick()}
+ if(scenario==='reading')state.captured='/img/Atlantis%20Attacks_card.jpg';
+ if(scenario==='reading-search'){state.busy=true;state.status='Procurando pelo nome no Scryfall…';await nextTick();}
+ if(scenario==='reading-total'){state.busy=true;state.captured='/img/Atlantis%20Attacks_total.jpg';await nextTick();}
  if(scenario.startsWith('atlantis')){
    const showcase=find(app._instance.subTree,'CardShowcase').setupState;
    if(showcase.panels.length!==2)throw new Error('Atlantis Attacks must have exactly two complete abilities');
@@ -33,6 +36,14 @@ try{
  if(scenario==='search'){document.querySelector('.manual-search').open=true;await nextTick()}
  if(params.get('scale'))document.documentElement.style.zoom=params.get('scale');
  await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,2500))]);await new Promise(r=>setTimeout(r,500));await nextTick();
+ if(scenario==='home'&&innerWidth<=1024){const activate=document.querySelector('.camera-empty > .primary').getBoundingClientRect(),upload=document.querySelector('.home-upload-button').getBoundingClientRect();const gap=innerWidth<innerHeight?upload.top-activate.bottom:upload.left-activate.right;if(gap<0||gap>20)throw new Error('Home actions are not grouped: gap '+gap);}
+ if(scenario.startsWith('reading')){
+   const stage=document.querySelector('.card-identification'),title=stage.querySelector('.identification-title'),picture=stage.querySelector('.identification-capture'),loading=stage.querySelector('.identification-loading'),cancel=stage.querySelector('.identification-cancel > button');
+   if(stage.querySelector('[role=progressbar],.progress-track')||stage.textContent.includes('%'))throw new Error('Reading still shows percentage progress');
+   if(stage.querySelectorAll('.mtg-loading-mana').length!==5)throw new Error('Five-color loading symbol missing');
+   if(picture){if(!picture.querySelector('img').naturalWidth)throw new Error('Capture did not load');if(title.getBoundingClientRect().bottom>picture.getBoundingClientRect().top)throw new Error('Reading title is below capture');if(innerWidth<=innerHeight&&picture.getBoundingClientRect().bottom>loading.getBoundingClientRect().top)throw new Error('Loading symbol is above or overlaps capture');}
+   if(innerWidth<=1024&&innerHeight-cancel.getBoundingClientRect().bottom>25)throw new Error('Cancel is not at bottom of viewport');
+ }
  const focus=['camera','manual'].includes(scenario)?'.camera-stage':['result','reading','retry'].includes(scenario)?'.details-panel':scenario==='search'?'.manual-search':null;
  if(focus)document.querySelector(focus)?.scrollIntoView({block:'start'});
  const shown=el=>{for(let p=el.parentElement;p;p=p.parentElement)if(p.matches('details:not([open])')&&!p.querySelector(':scope > summary')?.contains(el))return false;const b=el.getBoundingClientRect();return b.width>1&&b.height>1&&getComputedStyle(el).visibility!=='hidden'&&el.getClientRects().length&&!el.closest('.sr-only')&&!el.closest('dialog:not([open])')};

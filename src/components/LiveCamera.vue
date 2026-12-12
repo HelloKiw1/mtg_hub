@@ -512,6 +512,7 @@ onBeforeUnmount(() => { destroyed = true; stop() })
       <div v-if="!immersive" class="camera-illustration" aria-hidden="true"><div class="illustration-card"><Aperture :size="35" :stroke-width="1" /></div><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span></div>
       <h3 v-if="!immersive">Sua câmera, seu portal.</h3><p v-if="!immersive && busy">A identificação continua em “Sua carta”.<br />Você não precisa manter a câmera ligada.</p><p v-else-if="!immersive">Mostre uma carta de Magic.<br />A captura começa automaticamente.</p>
       <button class="button primary" :disabled="busy || starting" @click="start"><LoaderCircle v-if="starting" :size="17" class="spinning" /><Camera v-else :size="17" />{{ starting ? 'Iniciando câmera…' : 'Ativar câmera' }}</button>
+      <slot v-if="immersive && !fullscreen" name="home-actions"></slot>
       <span v-if="!immersive" class="camera-permission">O navegador vai pedir sua permissão</span>
     </div>
 

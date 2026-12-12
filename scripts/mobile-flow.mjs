@@ -5,7 +5,7 @@ import { nextTick } from 'vue'
 export async function runMobileFlow(app, card, picture) {
   const checks = [], streams = [], requests = [], torchRequests = []
   const state = app._instance.setupState
-  let allowDetection = false, denyPermission = false, detectionRequests = 0
+  let allowDetection = false, denyPermission = false, holdRecognition = false, detectionRequests = 0
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
   async function until(predicate, message) {
     for (let i = 0; i < 500; i++) { await nextTick(); if (predicate()) return; await wait(10) }
@@ -55,6 +55,7 @@ export async function runMobileFlow(app, card, picture) {
         const frame = { width: picture.width, height: picture.height, data: picture.getContext('2d').getImageData(0, 0, picture.width, picture.height).data }
         setTimeout(() => this.deliver({ id: job.id, cards: allowDetection ? [{ corners, area: .44, signature: [.1, .2, .4, .3] }] : [], frame }), 0)
       } else {
+        if (job.action === 'recognize' && holdRecognition) return
         setTimeout(() => this.deliver({ ...job, status: 'resolve', data: job.action === 'recognize' ? { text: card.name, confidence: 96 } : {} }), job.action === 'recognize' ? 20 : 0)
       }
     }
@@ -64,6 +65,12 @@ export async function runMobileFlow(app, card, picture) {
     ? new Response(JSON.stringify({ data: [card] }), { headers: { 'Content-Type': 'application/json' } })
     : actualFetch(input, options)
   try {
+    const fileInput = document.querySelector('input[aria-label="Enviar foto de uma carta"]'), originalFileClick = fileInput.click
+    let uploadRequested = false
+    fileInput.click = () => { uploadRequested = true }
+    document.querySelector('.home-upload-button').click()
+    assert(uploadRequested, 'Grouped upload action opens the image input')
+    fileInput.click = originalFileClick
     document.querySelector('.camera-empty button').click()
     await until(() => camera.active && camera.detectorReady, 'Camera did not start')
     const bounds = document.querySelector('.camera-stage').getBoundingClientRect()
@@ -88,9 +95,15 @@ export async function runMobileFlow(app, card, picture) {
     assert(document.querySelector('.camera-fullscreen') && streams.at(-1).getTracks()[0].readyState === 'ended', 'Manual selection keeps fullscreen and releases hardware')
     document.querySelector('.manual-selection-help button').click()
     await until(() => camera.active && camera.detectorReady, 'Returning from manual selection failed')
-    allowDetection = true
+    allowDetection = true; holdRecognition = true
     await until(() => state.busy && state.captured, 'Stable card did not trigger automatic capture')
     assert(!camera.active && streams.every(stream => stream.getTracks().every(track => track.readyState === 'ended')), 'Automatic snapshot closes hardware before OCR completes')
+    const captureBeforeCancel = state.captured
+    assert(document.querySelector('.identification-capture img').src === captureBeforeCancel && document.querySelectorAll('.mtg-loading-mana').length === 5 && !document.querySelector('[role="progressbar"]'), 'Loading keeps the captured image and shows five mana symbols without a progress bar')
+    document.querySelector('.identification-cancel button').click(); await nextTick()
+    assert(!state.busy && state.captured === captureBeforeCancel && !document.querySelector('.card-identification'), 'Cancel exits identification and preserves the captured image')
+    holdRecognition = false
+    document.querySelector('.capture-outcome-actions button').click()
     await until(() => state.selected?.id === card.id && !state.busy, 'OCR and lookup fixture did not produce the result')
     const pair = state.capturePair, count = detectionRequests
     assert(!document.querySelector('.camera-fullscreen') && document.querySelector('.scanner-panel').getBoundingClientRect().height === 0, 'Result is shown with the viewfinder hidden')

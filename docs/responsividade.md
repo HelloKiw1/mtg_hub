@@ -39,6 +39,16 @@ Após os ajustes finais de medição e paginação, resultado e detalhes do fich
 
 ## Como repetir
 
+### Home e tela de identificação
+
+Em 12/12/2026, as ações de ativar câmera e enviar foto foram agrupadas na Home móvel, com intervalo de 10 pixels em pé e até 16 pixels na horizontal. O botão de upload usa o mesmo campo de arquivo e permanece disponível sem ligar a câmera.
+
+Durante a identificação, a ordem em pé é título, captura, animação de cartas com cinco cores de mana e cancelar no rodapé. Na horizontal, captura e animação dividem a região central, mantendo título acima e cancelar abaixo. A foto usa `object-fit: contain`, inclusive quando a captura é um quadro inteiro na horizontal. A busca pelo nome, sem captura, usa a mesma tela com a animação centralizada. A barra e a porcentagem foram removidas; o indicador é indeterminado e respeita movimento reduzido.
+
+**48 cenários de layout passaram**: Home, leitura com recorte, consulta sem foto, leitura com quadro inteiro, nova tentativa e resultado em oito tamanhos (320 × 568, 360 × 640, 390 × 844, 430 × 932, 768 × 1024, 844 × 390, 568 × 320 e 1280 × 720). As checagens medem distância entre os botões, captura carregada, ordem das regiões, cancelamento no rodapé, controles visíveis e altura do documento. Três fluxos móveis também passaram, incluindo abrir o campo de upload pela nova ação, cancelar uma leitura em andamento, preservar a foto e identificar novamente a mesma captura. Os 144 testes unitários e o build passaram.
+
+Relatórios locais: `.qa/responsive/home-loading-final-results.json` e `.qa/responsive/home-loading-flow-results.json`. Os fluxos usam câmera e OCR simulados; a mudança é de apresentação e não altera o reconhecimento.
+
 ### Agrupamento e leitura ampliada
 
 O ajuste posterior do resultado removeu a divisão de habilidades por quantidade de caracteres. A instrução de escolha e suas opções com marcadores agora formam um único painel, inclusive em português; lembretes entre parênteses e continuações também permanecem junto ao texto correspondente. Atlantis Attacks apresenta exatamente dois painéis: trabalho em equipe e a escolha com os dois efeitos. Habilidades independentes e ambientação continuam separadas.

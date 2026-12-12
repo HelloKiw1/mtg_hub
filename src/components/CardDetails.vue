@@ -9,6 +9,7 @@ import QuantityStepper from './QuantityStepper.vue'
 import CardReferenceInfo from './CardReferenceInfo.vue'
 import CaptureExport from './CaptureExport.vue'
 import CardShowcase from './CardShowcase.vue'
+import CardIdentification from './CardIdentification.vue'
 import type { CameraCapture } from '../services/capture'
 
 const props = withDefaults(defineProps<{
@@ -113,8 +114,9 @@ onBeforeUnmount(() => translationController?.abort())
 </script>
 
 <template>
-  <section class="details-panel" :class="{ 'details-minimal': compact }" :aria-labelledby="compact ? undefined : 'details-title'" :aria-label="compact ? 'Resultado da leitura' : undefined">
+  <section class="details-panel" :class="{ 'details-minimal': compact }" :aria-labelledby="compact || busy ? undefined : 'details-title'" :aria-label="busy ? 'Identificação da carta' : compact ? 'Resultado da leitura' : undefined">
     <CardShowcase v-if="compact && card && !busy" :card="card" :face="face" :image="image" :name="displayName" :type-line="displayTypeLine" :rules-text="displayRulesText" :flavor-text="displayFlavorText" :translating="translating" :translated="translated" :translation-error="translationError" :captured="captured" :capture-pair="capturePair" @back="emit('back')" @scan="emit('restart-camera')" @save="emit('save-to-binder')" @translate="toggleTranslation" @flip="changeFace" @preview="openCapturePreview" @go-binder="emit('go-binder')" />
+    <CardIdentification v-else-if="busy" :captured="captured" :status="status" :compact="compact" @cancel="emit('cancel')" />
     <template v-else>
     <div v-if="!compact" class="panel-heading">
       <div class="heading-with-icon"><Sparkles :size="18" /><h2 id="details-title">Sua carta</h2></div>
@@ -129,15 +131,7 @@ onBeforeUnmount(() => translationController?.abort())
     <CaptureExport v-if="capturePair && !compact" :capture="capturePair" />
     <img v-if="compact && captured" class="compact-state-art" :src="captured" alt="Captura em análise" />
 
-    <div v-if="busy" class="identification-process" role="status" aria-live="polite">
-      <div class="identification-process-heading"><LoaderCircle :size="22" class="spinning" /><strong>{{ compact ? 'Identificando carta…' : status || 'Identificando a carta…' }}</strong></div>
-      <p v-if="!compact">{{ captured ? 'Pode retirar a carta da câmera. A leitura continua usando esta captura.' : 'Consultando o catálogo de cartas.' }}</p>
-      <div v-if="progress > 0" class="identification-progress"><span>Leitura da imagem</span><span>{{ progress }}%</span></div>
-      <div class="progress-track" :class="{ indeterminate: progress === 0 }" role="progressbar" aria-label="Leitura da carta" :aria-valuenow="progress > 0 ? progress : undefined" :aria-valuemin="0" :aria-valuemax="100"><div :style="{ width: progress ? `${progress}%` : '35%' }"></div></div>
-      <button class="button secondary" @click="$emit('cancel')"><X :size="15" /> Cancelar identificação</button>
-    </div>
-
-    <div v-else-if="!card && captured" class="capture-outcome">
+    <div v-if="!card && captured" class="capture-outcome">
       <h3>{{ hasCandidates ? 'Escolha sua carta abaixo' : compact ? 'Não foi possível identificar' : error ? 'Vamos tentar de novo?' : 'Sua captura está salva' }}</h3>
       <p v-if="!compact">{{ hasCandidates ? 'Escolha uma das cartas abaixo para ver os detalhes. A captura continua salva aqui.' : error || 'Você pode identificar esta imagem novamente sem mostrar a carta para a câmera.' }}</p>
       <div class="capture-outcome-actions">

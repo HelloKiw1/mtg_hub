@@ -111,20 +111,12 @@ h2 { font-size: 15px; font-weight: 600; letter-spacing: -.2px; }
 .saved-capture.compact > img { width: 54px; height: 76px; object-fit: contain; border-radius: 5px; }
 .saved-capture.compact figcaption { text-align: left; }
 .saved-capture.compact figcaption p { justify-content: flex-start; }
-.identification-process, .capture-outcome { margin: 0 24px 24px; padding: 20px; background: #111b14; border: 1px solid #405334; border-radius: 10px; }
-.identification-process-heading { display: flex; align-items: center; gap: 10px; color: var(--accent); }
-.identification-process-heading > svg { flex-shrink: 0; }
-.identification-process-heading strong { color: #e1ecd7; font-size: 16px; line-height: 1.5; font-weight: 600; }
-.identification-process > p, .capture-outcome > p { font-size: 14px; color: #b4c3a9; line-height: 1.7; margin-top: 12px; }
-.identification-process > .progress-track { width: 100%; margin-top: 16px; height: 4px; }
-.identification-progress { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #bdcdb0; margin-top: 18px; }
-.identification-progress + .progress-track { margin-top: 8px; }
-.identification-process > .button, .capture-outcome > .button { margin-top: 18px; }
+.capture-outcome { margin: 0 24px 24px; padding: 20px; background: #111b14; border: 1px solid #405334; border-radius: 10px; }
+.capture-outcome > p { font-size: 14px; color: #b4c3a9; line-height: 1.7; margin-top: 12px; }
+.capture-outcome > .button { margin-top: 18px; }
 .capture-outcome h3 { font: 500 19px/1.4 var(--display); color: #dce8d2; }
 .capture-outcome-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
 .capture-outcome-actions > .button { margin-top: 0; }
-.progress-track.indeterminate > div { animation: reading-progress 1.4s ease-in-out infinite; }
-@keyframes reading-progress { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }
 .empty-result { display: flex; flex: 1; min-height: 550px; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px 20px; }
 .empty-cards { width: 173px; height: 205px; position: relative; margin: 0 0 28px; }
 .empty-card { position: absolute; width: 127px; height: 177px; border: 1px solid #475141; border-radius: 10px; background: #1c261d; }
@@ -140,8 +132,6 @@ h2 { font-size: 15px; font-weight: 600; letter-spacing: -.2px; }
 .processing-icon { width: 68px; height: 68px; display: grid; place-items: center; border: 1px solid #849b65; border-radius: 19px; color: var(--accent); margin-bottom: 24px; animation: breathe 2s ease-in-out infinite; }
 .processing-overlay > strong { font-family: var(--display); font-size: 18px; }
 .processing-overlay > p { margin: 10px 0 20px; color: #b1bfaa; font-size: 13px; }
-.progress-track { height: 3px; width: 180px; border-radius: 5px; overflow: hidden; background: #ffffff15; }
-.progress-track > div { height: 100%; background: var(--accent); transition: width .25s; }
 .cancel-button { display: flex; align-items: center; gap: 5px; color: #c6d2bd; margin-top: 23px; background: transparent; border: none; font-size: 13px; padding: 8px; }
 .card-result { padding: 24px; animation: appear .3s ease-out; }
 .result-image-area { display: flex; flex-direction: column; align-items: center; background: radial-gradient(ellipse at center, #394a252b, transparent 70%); padding-bottom: 24px; }
@@ -394,8 +384,7 @@ footer p { font-size: 11px; line-height: 1.6; }
   .scanner-active .saved-capture:not(.compact) .saved-capture-image img { height: 60px; }
   .scanner-active .saved-capture:not(.compact) figcaption { text-align: left; }
   .scanner-active .saved-capture:not(.compact) figcaption p { justify-content: flex-start; }
-  .scanner-active .capture-outcome,
-  .scanner-active .identification-process { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 12px 12px; padding: 14px; }
+  .scanner-active .capture-outcome { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 12px 12px; padding: 14px; }
   .scanner-active .saved-capture.compact { flex: 0 0 auto; gap: 12px; padding: 8px 15px; }
   .scanner-active .saved-capture.compact .saved-capture-image { flex-basis: 43px; width: 43px; height: 60px; }
   .scanner-active .saved-capture.compact .saved-capture-image img { height: 60px; }
@@ -525,7 +514,7 @@ dialog.capture-export-dialog { margin: auto; max-height: calc(100dvh - 32px); ov
   .app-modal h2 { margin-right: 48px; }
   .capture-export-previews { gap: 12px; }
   .capture-anatomy-toggle { min-height: 44px; }
-  .capture-outcome, .identification-process { margin-left: 16px; margin-right: 16px; padding: 16px; }
+  .capture-outcome { margin-left: 16px; margin-right: 16px; padding: 16px; }
   .capture-outcome-actions > .button { flex: 1 1 100%; white-space: normal; }
   .saved-capture.compact figcaption { min-width: 0; }
   .manual-selection-help { padding: 10px; gap: 8px; }
@@ -600,7 +589,6 @@ body.mobile-camera-open { overflow: hidden; overscroll-behavior: none; }
 .details-minimal .card-actions-buttons { display: flex; flex-direction: row; flex-wrap: wrap; gap: 12px; }
 .details-minimal .card-action-controls { flex: 1 1 180px; width: auto; }
 .details-minimal .scan-another-button { width: 100%; margin-top: 14px; }
-.details-minimal .identification-process { margin: 0; padding: 30px 0; border: 0; background: transparent; }
 .details-minimal .capture-outcome { margin: 0; padding: 12px 0; border: 0; background: transparent; }
 .mobile-result-tools { margin-top: 18px; border-top: 1px solid var(--border); }
 .mobile-result-tools .capture-export { margin: 12px 0; }
@@ -637,6 +625,7 @@ body.mobile-layout { overflow: hidden; overscroll-behavior: none; }
 .mobile-camera-emblem > span { position: absolute; right: 12px; bottom: 10px; left: 12px; height: 1px; background: #bbd29e42; }
 .camera-empty > .mobile-camera-prompt { margin: 0; font: 400 17px/1.35 var(--display); color: #d2dfca; }
 .mobile-app .camera-empty > .button { flex-shrink: 0; min-height: 50px; width: min(100%, 264px); font-size: 15px; box-shadow: 0 8px 24px #090e0840; }
+.mobile-app .camera-empty > .home-upload-button { min-height: 44px; margin-top: -8px; border-color: #63775565; background: #162319aa; font-size: 14px; }
 .mobile-app .scanner-controls { flex: 0 0 auto; padding: 0 14px 14px; border: 0; background: transparent; }
 .mobile-app .secondary-actions { margin: 0; }
 .mobile-app .secondary-actions > .button { min-height: 44px; width: min(100%, 264px); border-color: #63775565; background: #162319aa; }
@@ -651,10 +640,38 @@ body.mobile-layout { overflow: hidden; overscroll-behavior: none; }
 .mobile-app .details-minimal { flex: 1 1 auto; display: flex; flex-direction: column; align-items: stretch; justify-content: center; min-height: 0; height: 100%; margin: 0; border: 0; border-radius: 0; overflow: hidden; }
 .mobile-app .details-minimal:has(.card-showcase) { display: block; }
 .compact-state-art { flex: 0 1 auto; align-self: center; width: auto; max-width: 46%; max-height: 30dvh; min-height: 0; margin: 18px 0; object-fit: contain; border-radius: 12px; box-shadow: 0 15px 40px #0006; }
-.mobile-app .identification-process, .mobile-app .capture-outcome { flex: 0 0 auto; margin: 0; padding: 16px 22px; }
+.card-identification { flex: 1; display: grid; grid-template-areas: 'title' 'capture' 'loading' 'cancel'; grid-template-rows: auto minmax(100px, 1fr) 116px auto; gap: 12px; width: 100%; height: 100%; min-height: 0; padding: 24px 22px; overflow: hidden; }
+.card-identification.without-capture { grid-template-areas: 'title' 'loading' 'cancel'; grid-template-rows: auto minmax(0, 1fr) auto; }
+.identification-title { grid-area: title; text-align: center; }
+.identification-title h2 { color: #e5eddd; font: 500 23px/1.3 var(--display); letter-spacing: -.5px; }
+.identification-title p { margin-top: 8px; color: #a5b39b; font-size: 12px; line-height: 1.45; }
+.identification-capture { grid-area: capture; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; margin: 0; }
+.identification-capture img { display: block; width: 100%; max-width: 340px; height: 100%; min-height: 0; object-fit: contain; border-radius: 10px; filter: drop-shadow(0 12px 20px #0005); }
+.identification-loading { grid-area: loading; display: grid; place-items: center; min-height: 0; }
+.identification-cancel { grid-area: cancel; display: block; min-height: 0; padding: 0; border: 0; }
+.identification-cancel > .button { width: 100%; min-height: 48px; }
+.card-identification.is-compact { grid-template-rows: auto minmax(0, 1fr) 116px auto; padding: max(24px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px)); }
+.card-identification.is-compact.without-capture { grid-template-rows: auto minmax(0, 1fr) auto; }
+.mtg-loading { position: relative; width: 114px; height: 114px; isolation: isolate; }
+.mtg-loading-ring { position: absolute; inset: 13px; border: 1px solid #c6ef9828; border-top-color: #d1ecabbb; border-radius: 50%; animation: mtg-orbit 3.2s linear infinite; }
+.mtg-loading-card { position: absolute; top: 50%; left: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 35px; height: 48px; border: 1px solid #a3bc7b88; border-radius: 5px; color: #c6df9e; background: #23321f; transform: translate(-50%, -50%) rotate(-6deg); box-shadow: 0 0 25px #b3dd8a0d; }
+.mtg-loading-card::before { content: ''; position: absolute; z-index: -1; inset: 0; border: 1px solid #61794b; border-radius: inherit; background: #18271b; transform: translate(5px, 3px) rotate(12deg); }
+.mtg-loading-card > span { width: 18px; height: 1px; background: #abc48b66; }
+.mtg-loading-card > span:last-child { width: 12px; margin-top: -3px; }
+.mtg-loading-mana { position: absolute; display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid #ffffff60; border-radius: 50%; color: #1a241c; background: var(--mana-tone); opacity: .65; transform: translate(-50%, -50%); animation: mtg-mana-pulse 1.6s ease-in-out var(--mana-delay) infinite; }
+.mtg-loading-mana.white { --mana-tone: #e9dfb9; }
+.mtg-loading-mana.blue { --mana-tone: #9fcadd; }
+.mtg-loading-mana.black { --mana-tone: #b4aabf; }
+.mtg-loading-mana.red { --mana-tone: #e6a187; }
+.mtg-loading-mana.green { --mana-tone: #9ec79b; }
+@keyframes mtg-orbit { to { transform: rotate(360deg); } }
+@keyframes mtg-mana-pulse { 0%, 100% { opacity: .55; transform: translate(-50%, -50%) scale(.92); } 45% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); box-shadow: 0 0 12px color-mix(in srgb, var(--mana-tone), transparent 70%); } }
+@media (prefers-reduced-motion: reduce) {
+  .mtg-loading-ring, .mtg-loading-mana { animation: none; }
+  .mtg-loading-mana { opacity: 1; }
+}
+.mobile-app .capture-outcome { flex: 0 0 auto; margin: 0; padding: 16px 22px; }
 .mobile-app .capture-outcome h3 { font-size: 20px; text-align: center; }
-.mobile-app .identification-process-heading { justify-content: center; }
-.mobile-app .identification-process > .button { width: 100%; }
 .mobile-app .capture-outcome-actions { margin-top: 14px; }
 .mobile-app .mobile-result-tools { flex: 0 0 auto; margin: 6px 20px; }
 .mobile-app .mobile-result-tools[open] { position: fixed; inset: 14px; z-index: 70; overflow-y: auto; padding: 18px; border: 1px solid #526046; border-radius: 18px; background: #152019; }
@@ -789,8 +806,12 @@ button.ability-note:not(:disabled):hover { border-color: #bdcf9b88; background: 
   .mobile-app .mobile-scanner-title { font-size: 21px; }
   .mobile-app:not(.mobile-result) .workspace-grid { flex-direction: row; }
   .mobile-app .camera-empty { flex-direction: row; gap: 16px; }
+  .mobile-app .camera-empty > .button { flex: 0 1 264px; min-width: 0; width: auto; }
+  .mobile-app .camera-empty > .home-upload-button { margin-top: 0; }
   .mobile-app .mobile-camera-emblem { flex: 0 1 80px; height: 90px; }
   .mobile-app .mobile-camera-prompt { display: none; }
+  .card-identification.is-compact { grid-template-areas: 'title title' 'capture loading' 'cancel cancel'; grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; padding-top: max(14px, env(safe-area-inset-top, 0px)); gap: 10px; }
+  .card-identification.is-compact.without-capture { grid-template-areas: 'title' 'loading' 'cancel'; grid-template-columns: minmax(0, 1fr); }
   .mobile-app .scanner-controls { padding-top: 0; }
   .mobile-app .binder-heading { flex-direction: row; align-items: center; }
   .mobile-app .binder-heading > div:first-child { flex: 1; }
