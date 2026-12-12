@@ -48,9 +48,9 @@ async function logout() {
         <template v-if="user && mode !== 'password'">
           <button class="button secondary" :disabled="locked" @click="emit('refresh')">{{ loading ? 'Atualizando…' : 'Atualizar fichário' }}</button>
           <div v-if="guestCount" class="account-local-import">
-            <p>{{ guestCount }} cartas estão salvas neste navegador, separadas da conta.</p>
-            <template v-if="confirmImport"><p>Somar as quantidades do navegador às da conta? Esta ação adiciona cópias.</p><button class="button primary" :disabled="locked" @click="confirmImport = false; emit('importGuest')"><BookOpen :size="17" /> Confirmar cópia para a conta</button><button class="button secondary" :disabled="locked" @click="confirmImport = false">Voltar</button></template>
-            <button v-else class="button secondary" :disabled="locked" @click="confirmImport = true"><BookOpen :size="17" /> Copiar fichário do navegador</button>
+            <p>{{ guestCount }} cartas estão na cópia antiga deste navegador. Transfira para sua conta para remover essa cópia local.</p>
+            <template v-if="confirmImport"><p>Somar as cartas antigas à conta? A cópia local será removida depois do salvamento.</p><button class="button primary" :disabled="locked" @click="confirmImport = false; emit('importGuest')"><BookOpen :size="17" /> Confirmar transferência</button><button class="button secondary" :disabled="locked" @click="confirmImport = false">Voltar</button></template>
+            <button v-else class="button secondary" :disabled="locked" @click="confirmImport = true"><BookOpen :size="17" /> Transferir fichário antigo</button>
           </div>
           <button class="button secondary" :disabled="locked" @click="changeMode('password')">Alterar senha</button>
           <button class="button secondary" :disabled="locked" @click="logout"><LogOut :size="18" /> {{ pending ? 'Saindo…' : 'Sair da conta' }}</button>

@@ -177,6 +177,7 @@ export async function runMobileFlow(app, card, picture) {
     assert(seen.length === 11 && new Set(seen).size === 11, 'Every suggested card is reachable through pagination')
     document.querySelector('.candidate-image-grid button:last-child').click(); await nextTick()
     assert(state.selected.id === 'candidate-10', 'A suggested card on the last page can be selected')
+    state.accountUser={id:'layout-user',username:'layout'};state.accountLoading=false;
     state.binder = Array.from({length:9},(_,i)=>({card:{...card,id:'binder-'+i},quantity:i+1})); state.activePage='binder'; await nextTick()
     const entries = []
     for(let page=0;page<3;page++) {

@@ -19,7 +19,7 @@ await mkdir(profileRoot, { recursive: true })
 const failedCase = row => row.error||row.overflowCount||row.scrollWidth>row.clientWidth||row.manualHelpOverlaps||row.offscreenControls?.length||row.abilityOverflow?.length||row.width<=1024&&(row.smallTargets?.length||row.scrollHeight>row.height+1)||row.dialogs?.some(dialog=>dialog.top<-.75||dialog.bottom>row.height+.75)
 const previous = retryFailed ? JSON.parse(await readFile(resolve(output,label+'-results.json'),'utf8')) : []
 const exec = promisify(execFile), results = previous.filter(row=>!failedCase(row))
-const cases = retryFailed ? previous.filter(failedCase).map(row=>{const [,width,height,scenario]=row.id.match(/-(\d+)x(\d+)-(.+)$/);return{width:Number(width),height:Number(height),scenario}}) : sizes.flatMap(([width,height])=>scenarios.map(scenario=>({width,height,scenario})))
+const cases = retryFailed ? previous.filter(failedCase).map(row=>{const [,width,height,scenario]=row.id.match(/-(\d+)x(\d+)-(.+)$/);return{width:Number(width),height:Number(height),scenario}}) : sizes.flatMap(([width,height])=>scenarios.map(scenario=>({width,height,scenario}))).filter(row=>row.width<=1024||row.scenario!=='mobile-flow')
 async function runCase({width,height,scenario}) {
   const id = `${label}-${width}x${height}-${scenario}`, profile = resolve(profileRoot, randomUUID())
   if (!profile.startsWith(profileRoot + sep)) throw new Error('Invalid profile path')
@@ -40,7 +40,8 @@ async function runCase({width,height,scenario}) {
   await rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100}).catch(()=>{})
 }
 let next = 0
-await Promise.all(Array.from({length:2},async()=>{while(next<cases.length)await runCase(cases[next++])}))
+const concurrency = Number(process.env.RESPONSIVE_CONCURRENCY ?? (scenarios.some(scenario => ['account-flow', 'deck-flow'].includes(scenario)) ? 1 : 2))
+await Promise.all(Array.from({length:Math.max(1, Math.min(4, concurrency))},async()=>{while(next<cases.length)await runCase(cases[next++])}))
 results.sort((a,b)=>a.id.localeCompare(b.id))
 await writeFile(resolve(output,label+'-results.json'),JSON.stringify(results,null,2))
 const failed = results.filter(failedCase)

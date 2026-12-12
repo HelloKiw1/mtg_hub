@@ -80,6 +80,7 @@ describe('accounts and private collections', () => {
       expect((await post({ action: 'session' }, { Origin: 'https://attacker.test' })).status).toBe(403)
       expect((await post({ action: 'session' }, { Origin: 'http://tcg.kw1.com.br' })).status).toBe(403)
       expect((await post({ action: 'collection', version: 0, entries: [] })).status).toBe(401)
+      for (const action of ['deck-get', 'deck-save', 'deck-delete']) expect((await post({ action, id: '00000000-0000-4000-8000-000000000001' })).status).toBe(401)
       const forbidden = await post({ action: 'session' })
       expect(forbidden.headers.get('cache-control')).toBe('no-store')
       expect((await forbidden.json()).user).toBeNull()

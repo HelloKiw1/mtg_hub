@@ -33,6 +33,7 @@ function assertQuantity(quantity: number) {
 }
 
 export function loadBinder(storage: Storage): BinderEntry[] {
+  // Read-only compatibility with collections saved before account-only storage.
   const saved = storage.getItem(BINDER_STORAGE_KEY)
   if (saved === null) return []
   let parsed: unknown
@@ -42,15 +43,6 @@ export function loadBinder(storage: Storage): BinderEntry[] {
     throw new Error('Os dados salvos do fichário têm um formato inválido e não foram carregados.')
   }
   return parsed
-}
-
-export function saveBinder(storage: Storage, entries: BinderEntry[]) {
-  entries.forEach(({ quantity }) => assertQuantity(quantity))
-  const cleanEntries = entries.map(({ card, quantity }) => {
-    const { match: _match, visualSimilarity: _visualSimilarity, ...storedCard } = card
-    return { card: storedCard, quantity }
-  })
-  storage.setItem(BINDER_STORAGE_KEY, JSON.stringify(cleanEntries))
 }
 
 export function updateBinderQuantity(

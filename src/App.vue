@@ -12,11 +12,13 @@ import { alignCardForOcr, cardOcrRegions, decodeImage, prepareOcr, prepareOcrFie
 import { extractOcrNames, recognizeCardTitle } from './services/ocr'
 import { extractCardClues, lookupCards, lookupCardsByClues, lookupCardsByIds, LookupError } from './services/scryfall'
 import { compareCardImages } from './services/visualMatch'
-import { loadBinder, mergeBinder, parseBinder, saveBinder, serializeBinder, updateBinderQuantity } from './services/binder'
+import { BINDER_STORAGE_KEY, loadBinder, mergeBinder, parseBinder, serializeBinder, updateBinderQuantity } from './services/binder'
 import type { BinderEntry, BinderQuantityMode } from './services/binder'
 import AccountDialog from './components/AccountDialog.vue'
 import { AccountError, accountRequest } from './services/account'
 import type { AccountState, AccountUser } from './services/account'
+import DeckLibrary from './components/DeckLibrary.vue'
+import type { DeckSummary } from './services/decks'
 
 const liveCamera = ref<InstanceType<typeof LiveCamera> | null>(null)
 const upload = ref<HTMLInputElement | null>(null)
@@ -42,6 +44,8 @@ const recognizedText = ref('')
 const visualMessage = ref('')
 const binder = ref<BinderEntry[]>([])
 const guestBinder = ref<BinderEntry[]>([])
+const binderTab = ref<'cards' | 'decks'>('cards')
+const decks = ref<DeckSummary[]>([])
 const accountUser = ref<AccountUser | null>(null)
 const accountOpen = ref(false)
 const accountLoading = ref(true)
@@ -195,7 +199,11 @@ function showGuestBinder() {
   ++accountGeneration
   accountUser.value = null
   collectionVersion = 0
-  binder.value = guestBinder.value
+  binder.value = []
+  decks.value = []
+  binderTab.value = 'cards'
+  importPreview.value = null
+  saveDialogOpen.value = false
 }
 
 async function acceptAccount(state: AccountState, close = true) {
@@ -204,7 +212,8 @@ async function acceptAccount(state: AccountState, close = true) {
   accountNotice.value = ''
   accountUser.value = state.user
   collectionVersion = state.collection.version
-  if (!state.user) { binder.value = guestBinder.value; accountLoading.value = false; return }
+  decks.value = state.decks ?? []
+  if (!state.user) { binder.value = []; accountLoading.value = false; return }
   // Store only identifiers, names and counts in SQLite; fetch public details from Scryfall.
   // Minimal records keep the collection readable even when Scryfall is unavailable.
   binder.value = state.collection.entries.map((entry) => ({ quantity: entry.quantity, card: {
@@ -242,12 +251,15 @@ function loggedOut() {
 async function importGuestBinder() {
   if (!accountUser.value || !guestBinder.value.length || binderBusy.value || accountLoading.value) return
   if (await persistBinder(mergeBinder(binder.value, guestBinder.value))) {
-    accountNotice.value = 'Cópia concluída. As quantidades do navegador foram somadas à sua conta.'
+    guestBinder.value = []
+    try { window.localStorage.removeItem(BINDER_STORAGE_KEY); accountNotice.value = 'Transferência concluída. A cópia antiga do navegador foi removida.' }
+    catch { accountNotice.value = 'Transferência concluída. O navegador impediu a remoção da cópia antiga.' }
   } else accountNotice.value = error.value
 }
 
 async function persistBinder(entries: BinderEntry[]): Promise<boolean> {
   if (binderBusy.value || accountLoading.value) return false
+  if (!accountUser.value) { accountNotice.value = 'Entre para salvar seu fichário na conta.'; accountOpen.value = true; return false }
   const generation = accountGeneration
   binderBusy.value = true
   try {
@@ -257,9 +269,6 @@ async function persistBinder(entries: BinderEntry[]): Promise<boolean> {
       })) })
       if (generation !== accountGeneration) return false
       collectionVersion = state.collection.version
-    } else {
-      saveBinder(window.localStorage, entries)
-      guestBinder.value = entries
     }
     binder.value = entries
     return true
@@ -280,6 +289,7 @@ function updateCardQuantity(quantity: number) {
 
 function openSaveDialog() {
   if (!selected.value) return
+  if (!accountUser.value) { accountNotice.value = 'Entre ou crie uma conta para salvar esta carta.'; accountOpen.value = true; return }
   saveQuantity.value = cardQuantity.value
   saveDialogOpen.value = true
 }
@@ -319,6 +329,7 @@ async function changeBinderQuantity(id: string, quantity: number) {
 }
 
 function exportBinder() {
+  if (!accountUser.value) { accountOpen.value = true; return }
   try {
     const url = URL.createObjectURL(new Blob([serializeBinder(binder.value)], { type: 'text/plain;charset=utf-8' }))
     const link = document.createElement('a')
@@ -332,6 +343,7 @@ function exportBinder() {
 }
 
 async function prepareBinderImport(file: File) {
+  if (!accountUser.value) { accountOpen.value = true; return }
   binderBusy.value = true
   error.value = ''
   try {
@@ -487,7 +499,7 @@ function acceptImage(canvas: HTMLCanvasElement) {
 
 onMounted(async () => {
   mobileQuery.addEventListener('change', updateMobileLayout)
-  try { guestBinder.value = loadBinder(window.localStorage); binder.value = guestBinder.value }
+  try { guestBinder.value = loadBinder(window.localStorage) }
   catch (cause) { error.value = cause instanceof Error ? cause.message : 'Não foi possível carregar o fichário salvo.' }
   try { const state = await accountRequest(); if (state.user) await acceptAccount(state, false) }
   catch { /* A guest can keep scanning while the account server is unavailable. */ }
@@ -601,10 +613,18 @@ onBeforeUnmount(() => {
 
         <div v-if="!mobileLayout" class="how-it-works"><div><span class="step-icon"><Camera :size="19" /></span><div><h3>Mostre sua carta</h3><p>O contorno aparece automaticamente.</p></div></div><div><span class="step-icon"><ScanLine :size="19" /></span><div><h3>Segure por um instante</h3><p>A leitura começa sem precisar clicar.</p></div></div><div><span class="step-icon"><Sparkles :size="19" /></span><div><h3>Explore os detalhes</h3><p>Imagem, habilidades e formatos.</p></div></div></div>
       </template>
-      <template v-else>
-        <p class="binder-account-note">{{ accountLoading ? 'Carregando conta…' : accountUser ? `Fichário de ${accountUser.username} · salvo no servidor` : 'Fichário deste navegador' }}<button v-if="!accountUser" :disabled="accountLoading" @click="accountOpen = true">Entrar para salvar na conta</button></p>
-        <CardBinder :key="accountUser?.id ?? 'guest'" :entries="binder" :compact="mobileLayout" :busy="binderBusy || accountLoading" @import-file="prepareBinderImport" @export-file="exportBinder" @quantity-change="changeBinderQuantity" @go-scanner="goToScanner" />
-      </template>
+      <section v-else class="binder-hub">
+        <div v-if="!accountUser" class="binder-login">
+          <BookOpen :size="36" /><h1>Seu fichário, sua conta</h1><p>Entre para guardar suas cartas e montar seus decks.</p>
+          <p v-if="guestBinder.length" class="account-hint">Há cartas antigas neste aparelho. Após entrar, você poderá transferi-las para sua conta.</p>
+          <button class="button primary" :disabled="accountLoading" @click="accountOpen = true">{{ accountLoading ? 'Carregando…' : 'Entrar ou criar conta' }}</button>
+        </div>
+        <template v-else>
+        <nav class="binder-tabs" aria-label="Áreas do fichário"><button :class="{ active: binderTab === 'cards' }" :aria-current="binderTab === 'cards' ? 'page' : undefined" @click="binderTab = 'cards'">Minhas cartas <span>{{ binder.length }}</span></button><button :class="{ active: binderTab === 'decks' }" :aria-current="binderTab === 'decks' ? 'page' : undefined" @click="binderTab = 'decks'">Decks <span>{{ decks.length }}</span></button></nav>
+        <CardBinder v-if="binderTab === 'cards'" :key="accountUser.id" :entries="binder" :compact="mobileLayout" :busy="binderBusy || accountLoading" @import-file="prepareBinderImport" @export-file="exportBinder" @quantity-change="changeBinderQuantity" @go-scanner="goToScanner" />
+        <DeckLibrary v-else :key="accountUser.id" :decks="decks" :collection="binder" :compact="mobileLayout" :busy="accountLoading || binderBusy" @updated="decks = $event" @session-expired="showGuestBinder(); accountOpen = true" />
+        </template>
+      </section>
     </main>
     <nav v-if="mobileLayout && !mobileCameraOpen && (activePage === 'binder' || !hasMobileOutcome)" class="mobile-tabbar" aria-label="Navegação principal"><button :class="{ active: activePage === 'scanner' }" :aria-current="activePage === 'scanner' ? 'page' : undefined" @click="goToScanner"><ScanLine :size="21" /><span>Scanner</span></button><button :class="{ active: activePage === 'binder' }" :aria-current="activePage === 'binder' ? 'page' : undefined" @click="goToBinder"><BookOpen :size="21" /><span>Fichário</span></button></nav>
 

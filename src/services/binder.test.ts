@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { MagicCard } from '../types'
-import { BINDER_STORAGE_KEY, loadBinder, mergeBinder, parseBinder, saveBinder, serializeBinder, updateBinderQuantity } from './binder'
+import { BINDER_STORAGE_KEY, loadBinder, mergeBinder, parseBinder, serializeBinder, updateBinderQuantity } from './binder'
 
 const card: MagicCard = {
   id: 'card-1',
@@ -25,16 +25,12 @@ function makeStorage(initial: string | null = null) {
 }
 
 describe('binder storage and text format', () => {
-  it('stores cards locally without transient match metadata and loads them back', () => {
-    const { storage, read } = makeStorage()
-    saveBinder(storage, [{ card, quantity: 2 }])
-
-    expect(storage.setItem).toHaveBeenCalledWith(BINDER_STORAGE_KEY, expect.any(String))
-    expect(read()).not.toContain('visualSimilarity')
+  it('reads the old local collection only for migration without writing to browser storage', () => {
+    const { storage } = makeStorage(JSON.stringify([{ card, quantity: 2 }]))
     const loaded = loadBinder(storage)
     expect(loaded[0]).toMatchObject({ card: { id: card.id, name: card.name }, quantity: 2 })
-    expect(loaded[0]?.card.match).toBeUndefined()
-    expect(loaded[0]?.card.visualSimilarity).toBeUndefined()
+    expect(storage.getItem).toHaveBeenCalledWith(BINDER_STORAGE_KEY)
+    expect(storage.setItem).not.toHaveBeenCalled()
   })
 
   it('exports tab-separated quantities and parses duplicate card IDs into one entry', () => {

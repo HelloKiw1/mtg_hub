@@ -116,6 +116,17 @@ describe('Scryfall lookup', () => {
       body: JSON.stringify({ identifiers: [{ id: 'card-1' }] }),
     })
   })
+  it('spaces concurrent collection and deck requests instead of sending them in a burst', async () => {
+    const starts: number[] = []
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      starts.push(Date.now())
+      return new Response(JSON.stringify({ data: [{ id: 'sample', name: 'Sample' }] }))
+    }))
+    await Promise.all([1, 2, 3].map((index) => lookupCardsByIds([String(index)], new AbortController().signal)))
+    expect(starts).toHaveLength(3)
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(100)
+    expect(starts[2]! - starts[1]!).toBeGreaterThanOrEqual(100)
+  })
   it('looks up the Portuguese printing for the same Oracle card', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [{
       id: 'translated-card',

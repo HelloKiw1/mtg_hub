@@ -38,14 +38,14 @@ export async function runAccountFlow(app, fixture) {
   try {
     await until(() => !state.accountLoading, 'Initial session did not finish')
     const guest = [{ card, quantity: 2 }]
-    localStorage.setItem('mtg-hub:binder:v1', JSON.stringify(guest)); state.guestBinder = guest; state.binder = guest
+    localStorage.setItem('mtg-hub:binder:v1', JSON.stringify(guest)); state.guestBinder = guest; state.binder = []
     await open(); await clickText('Ainda não tenho conta'); await submit(first, secret, true)
     assert(state.binder.length === 0, 'New account does not inherit browser collection')
-    await open(); await clickText('Copiar fichário do navegador'); await clickText('Confirmar cópia para a conta')
+    await open(); await clickText('Transferir fichário antigo'); await clickText('Confirmar transferência')
     await until(() => state.binder[0]?.quantity === 2 && !state.binderBusy, 'Guest copy did not finish')
-    assert(state.guestBinder[0].quantity === 2, 'Explicit copy preserves guest data')
+    assert(state.guestBinder.length === 0 && localStorage.getItem('mtg-hub:binder:v1') === null, 'Successful migration removes old browser storage')
     await clickText('Sair da conta'); await until(() => !state.accountUser && !state.accountOpen, 'Logout did not finish')
-    assert(state.binder[0].quantity === 2, 'Logout restores separate browser collection')
+    assert(state.binder.length === 0, 'Logout clears private collection from memory')
     await open(); await clickText('Ainda não tenho conta'); await submit(second, secret, true)
     assert(state.binder.length === 0, 'Second account cannot see first account collection')
     await open(); await clickText('Sair da conta'); await until(() => !state.accountUser && !state.accountOpen, 'Second logout failed')
@@ -59,7 +59,7 @@ export async function runAccountFlow(app, fixture) {
     await open(); await clickText('Atualizar fichário'); await until(() => !state.accountLoading, 'Refresh failed')
     assert(state.binder[0]?.quantity === 5, 'Refresh preserves confirmed quantity')
     await clickText('Sair da conta'); await until(() => !state.accountUser && !state.accountOpen, 'Final logout failed')
-    assert(JSON.parse(localStorage.getItem('mtg-hub:binder:v1'))[0].quantity === 2, 'Account changes never overwrite guest localStorage')
+    assert(localStorage.getItem('mtg-hub:binder:v1') === null, 'No collection is persisted in browser storage')
     state.activePage = 'scanner'; await nextTick()
     return checks
   } finally { globalThis.fetch = actualFetch }

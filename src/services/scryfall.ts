@@ -4,6 +4,7 @@ import type { CardFace } from '../types'
 const API = 'https://api.scryfall.com'
 const TRANSLATION_API = 'https://api.mymemory.translated.net/get'
 let lastRequest = 0
+let requestTurn = Promise.resolve()
 const cache = new Map<string, MagicCard[]>()
 const portugueseCache = new Map<string, MagicCard>()
 const automaticTranslationCache = new Map<string, MagicCard>()
@@ -40,11 +41,17 @@ export function similarName(input: string, candidate: string): boolean {
 }
 
 async function request(path: string, signal: AbortSignal, options: Pick<RequestInit, 'method' | 'body'> = {}): Promise<unknown> {
-  // One lookup runs at a time in the UI; leave room under Scryfall's rate limit.
-  const delay = Math.max(0, 120 - (Date.now() - lastRequest))
-  if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
-  signal.throwIfAborted()
-  lastRequest = Date.now()
+  // Collection, deck covers and searches can run together. Space their starts
+  // through one queue so concurrent views still respect the API rate limit.
+  const turn = requestTurn.then(async () => {
+    signal.throwIfAborted()
+    const delay = Math.max(0, 120 - (Date.now() - lastRequest))
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+    signal.throwIfAborted()
+    lastRequest = Date.now()
+  })
+  requestTurn = turn.catch(() => {})
+  await turn
   let response: Response
   try {
     const headers = new Headers({ Accept: 'application/json' })

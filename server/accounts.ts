@@ -5,10 +5,9 @@ import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ACCOUNT_ENDPOINT } from '../src/services/account.ts'
 import type { AccountState, AccountUser, CollectionItem } from '../src/services/account.ts'
+import { AccountHttpError } from './accountErrors.ts'
+import { DeckStore } from './decks.ts'
 
-export class AccountHttpError extends Error {
-  constructor(public status: number, message: string) { super(message) }
-}
 const fail = (status: number, message: string): never => { throw new AccountHttpError(status, message) }
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
@@ -40,6 +39,7 @@ async function hashPassword(value: string, salt: string): Promise<Buffer> {
 
 export class AccountStore {
   readonly db: DatabaseSync
+  readonly decks: DeckStore
   constructor(root: string, private now = () => Date.now()) {
     const directory = resolve(root, '.private')
     mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -63,7 +63,9 @@ export class AccountStore {
         PRIMARY KEY(user_id,card_id)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS auth_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until_at INTEGER NOT NULL) STRICT;
-      PRAGMA user_version=1;`)
+      `)
+    try { this.decks = new DeckStore(this.db, this.now) }
+    catch (error) { this.db.close(); throw error }
   }
   close() { this.db.close() }
   private limit(key: string, maximum: number, duration: number) {
@@ -112,10 +114,10 @@ export class AccountStore {
   }
   logout(token: string) { this.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(digest(token)) }
   state(user: AccountUser | null): AccountState {
-    if (!user) return { user: null, collection: { version: 0, entries: [] } }
+    if (!user) return { user: null, collection: { version: 0, entries: [] }, decks: [] }
     const version = Number(this.db.prepare('SELECT collection_version FROM users WHERE id=?').get(user.id)!.collection_version)
     const entries = this.db.prepare('SELECT card_id AS id,card_name AS name,oracle_id AS oracleId,quantity FROM collection_items WHERE user_id=? ORDER BY card_name,card_id').all(user.id) as unknown as CollectionItem[]
-    return { user, collection: { version, entries } }
+    return { user, collection: { version, entries }, decks: this.decks.list(user.id) }
   }
   replaceCollection(user: AccountUser, payload: Record<string, unknown>): AccountState {
     if (!Number.isSafeInteger(payload.version) || !Array.isArray(payload.entries) || payload.entries.length > 10000) return fail(400, 'Fichário inválido ou com mais de 10 mil cartas diferentes.')
@@ -207,6 +209,14 @@ export function accountsMiddleware(root: string, existingStore?: AccountStore) {
       if (payload.action === 'session') { reply(200, store.state(user)); return }
       if (!user) return fail(401, 'Sua sessão terminou. Entre novamente para acessar seu fichário.')
       if (payload.action === 'collection') { reply(200, store.replaceCollection(user, payload)); return }
+      if (payload.action === 'deck-get') { reply(200, { ...store.state(user), deck: store.decks.get(user.id, payload.id) }); return }
+      if (payload.action === 'deck-save') {
+        const deck = store.decks.save(user.id, payload)
+        reply(200, { ...store.state(user), deck }); return
+      }
+      if (payload.action === 'deck-delete') {
+        store.decks.delete(user.id, payload.id, payload.version); reply(200, store.state(user)); return
+      }
       if (payload.action === 'password') {
         const result = await store.changePassword(user, payload.currentPassword, payload.password)
         setCookie(result.token); reply(200, result.state); return

@@ -10,10 +10,24 @@ O arquivo de produção é `/root/tcg/data/.private/accounts.sqlite`. Ele fica f
 - `sessions`: hash do token aleatório, usuário, validade e último acesso. O token completo só está no cookie do navegador.
 - `collection_items`: usuário, ID da impressão no Scryfall, nome, `oracle_id` quando disponível e quantidade. Chave composta por usuário + impressão. Nomes podem variar por idioma; o ID evita confundir impressões. Não há imagens ou textos completos das cartas no banco.
 - `auth_limits`: contadores temporários de tentativas por usuário e origem, com chaves em SHA-256 e expiração. Não contém IP em texto aberto.
+- `decks`: usuário, UUID do deck, nome, descrição, carta de capa, cores, versão e data de alteração.
+- `deck_items`: deck e usuário, ID/nome/Oracle ID da carta, quantidade exigida e cores. Nenhuma imagem fica no banco. A chave estrangeira composta mantém as cartas dentro do deck e da conta correspondentes.
 
 Os detalhes públicos das cartas são recuperados do Scryfall ao entrar. Se esse serviço falhar, os nomes e quantidades continuam visíveis. O servidor valida o formato dos IDs e os limites dos campos, mas não consulta o Scryfall para certificar a identidade física de uma carta.
 
-O fichário de visitante continua no armazenamento local existente. Entrar em uma conta não transfere nem apaga esse fichário. Em **Conta → Copiar fichário do navegador**, há uma confirmação para somar as cópias à conta. Importar `.txt` na conta segue as opções de somar ou substituir já existentes. As alterações autenticadas só aparecem como salvas depois da confirmação do servidor; falhas não são convertidas silenciosamente em salvamento local.
+Fichário e decks exigem uma conta. O aplicativo não grava novas cartas ou listas no localStorage/IndexedDB. Sair da conta limpa essas listas da memória da página. O cookie de sessão continua sendo usado para login; o cache HTTP normal de recursos públicos, como imagens e código, não representa uma coleção de visitante.
+
+Se existir uma cópia criada pela versão antiga, ela é lida somente para uma transferência explícita em **Conta → Transferir fichário antigo**. As quantidades são somadas à conta após confirmação e a chave antiga é removida somente depois do salvamento no servidor. Sem essa transferência, a versão nova não exibe a cópia antiga como coleção nem a atualiza. Isso evita apagar cartas existentes durante a mudança. Importar `.txt` no fichário da conta mantém as opções de somar ou substituir. Falhas de rede nunca são convertidas em salvamento local.
+
+## Decks
+
+Em **Fichário → Decks**, cada usuário cria decks com nome (até 80 caracteres), descrição (até 2.000), cartas e capa escolhida por uma estrela em uma das cartas do próprio deck. As caixas da biblioteca usam a capa e uma pilha de cartas inspirada na referência do Arena. As cores exibidas são a união da identidade de cores das cartas, com fallback para símbolos de mana quando necessário.
+
+É possível adicionar cartas do fichário ou buscar outras no Scryfall. Ter a carta não é requisito para incluí-la: imagem em cinza e borda vermelha indicam ausência; o contador em vermelho indica quantidade insuficiente. A comparação reúne impressões/idiomas da mesma carta por `oracle_id`, usando ID ou nome canônico quando esse campo estiver ausente. Cada deck compara independentemente com a coleção; montar ou excluir decks não altera as quantidades possuídas.
+
+O TXT usa `4 Lightning Bolt` em cada linha. A exportação inclui nome, descrição e capa em comentários JSON, preservando quebras de linha e caracteres especiais. A importação aceita uma lista simples, o formato exportado e o TXT antigo do fichário com IDs. Nomes são resolvidos exatamente: uma leitura aproximada não é aceita silenciosamente. Importar abre um deck novo para revisão; só **Salvar deck** persiste no servidor. Limites: 100 decks por conta, 500 cartas diferentes por deck e quantidades de 1 a 999.999.
+
+A migração de schema 1 para 2 é aditiva e transacional: cria as tabelas de decks e preserva usuários, senhas, sessões, fichários e versões. Leitura, gravação e exclusão sempre usam o usuário da sessão. A versão de cada deck impede sobrescritas ou exclusões por uma aba desatualizada. Excluir um deck remove somente seus vínculos de cartas.
 
 Versões impedem que duas abas/dispositivos sobrescrevam coleções desatualizadas. Em conflito, abrir Conta e usar **Atualizar fichário** antes de tentar de novo. Se a rede cair durante um salvamento, atualizar o fichário antes de repetir uma soma, pois o servidor pode já ter recebido a operação.
 
@@ -43,9 +57,9 @@ O script não substitui backups existentes. Guardar uma cópia privada fora do c
 
 ## Validação desta alteração
 
-- 152 testes automatizados passaram, incluindo oito testes de contas: hash/salt, isolamento, conflitos, validação, persistência, troca de senha, cookies/Origin, limites e expiração.
-- Cadastro de duas contas, login, logout, cópia explícita do fichário local e atualização de quantidade foram percorridos no Chrome contra a API SQLite real, usando `TCG_DATA_ROOT` isolado em `.qa`.
-- 18 cenários de layout e 15 cenários de regressão passaram em 320×568, 390×844 e 844×390, incluindo câmera e fichário. Formulários longos podem rolar dentro do diálogo na horizontal; a página móvel não ganha rolagem.
-- No Kiwiki, um banco separado validou cadastro, login, renovação de token, isolamento e reabertura. O banco de produção foi inicializado vazio, com permissões 0700/0600 e primeiro backup consistente. Banco principal e WAL retornaram 403 pelo Nginx público. Flask, Nginx e a API TCG continuaram saudáveis após a preparação.
+- 172 testes automatizados passaram. Cobrem contas e isolamento, migração aditiva de um banco anterior, versões concorrentes, vínculo da capa, quantidades, cores, formatos TXT e comparação de cartas entre edições. Uma fila de início de requisições mantém o intervalo de consultas ao Scryfall mesmo quando coleção, capas e buscas carregam juntas.
+- Dois fluxos completos foram percorridos no Chrome contra a API SQLite real, usando `TCG_DATA_ROOT` isolado em `.qa`: contas/transferência do armazenamento antigo e decks. O segundo cria um deck com cartas possuídas e ausentes, verifica borda/filtro/quantidades, salva capa e cores, exporta e reimporta TXT, exclui somente a cópia importada e confirma que a coleção original permanece intacta. Logout não cria armazenamento local.
+- 45 cenários de layout/regressão passaram em 320×568, 390×844, 844×390, 568×320, 667×375 e 1280×720, incluindo câmera, fichário, decks, busca, metadados e estados vazios. Os controles foram verificados também dentro de cada carta, evitando sobreposição. A página móvel não ganha rolagem; formulários longos podem rolar dentro de diálogos.
+- Na instalação anterior das contas no Kiwiki, um banco separado validou cadastro, login, renovação de token, isolamento e reabertura. O banco privado foi inicializado com permissões 0700/0600 e primeiro backup consistente. A mudança de decks foi validada localmente com um banco de schema 1; não alterou a base de produção durante o desenvolvimento. O SSH não respondeu à tentativa de validação desta mudança no aparelho.
 
-A infraestrutura está preparada; a interface nova e seu middleware precisam do commit/push desta alteração para entrar no release público. O preparador não altera o código da versão ativa nem cria contas de teste na base de produção.
+A infraestrutura de contas já está ativa. Esta mudança de decks ainda precisa de commit/push para entrar no release público pelo atualizador habitual. Ela usa a mesma rota `/api/account`, sem nova configuração do Nginx. A migração ocorre na primeira consulta à API da versão nova e preserva as tabelas anteriores. Nenhuma conta de teste foi criada na base de produção durante esta alteração.
