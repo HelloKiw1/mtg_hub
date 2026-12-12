@@ -7,13 +7,39 @@ export class CameraSource {
   private preferredId = ''
   private generation = 0
   private stream: MediaStream | null = null
+  private torch = false
 
   constructor(private readonly media: CameraDevices) {}
 
   stop() {
     ++this.generation
+    this.torch = false
     this.stream?.getTracks().forEach((track) => track.stop())
     this.stream = null
+  }
+
+  get torchSupported(): boolean {
+    try {
+      const track = this.stream?.getVideoTracks()[0]
+      return Boolean((track?.getCapabilities?.() as MediaTrackCapabilities & { torch?: boolean } | undefined)?.torch)
+    } catch { return false }
+  }
+
+  get torchEnabled(): boolean { return this.torch }
+
+  async setTorch(enabled: boolean): Promise<boolean> {
+    const track = this.stream?.getVideoTracks()[0]
+    const generation = this.generation
+    if (!track || !this.torchSupported) return false
+    try {
+      await track.applyConstraints({ advanced: [{ torch: enabled } as MediaTrackConstraintSet] })
+    } catch (cause) {
+      if (generation !== this.generation) return false
+      throw cause
+    }
+    if (generation !== this.generation || track.readyState === 'ended') return false
+    this.torch = enabled
+    return true
   }
 
   selectNext(): boolean {

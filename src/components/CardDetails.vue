@@ -8,6 +8,7 @@ import ManaText from './ManaText.vue'
 import QuantityStepper from './QuantityStepper.vue'
 import CardReferenceInfo from './CardReferenceInfo.vue'
 import CaptureExport from './CaptureExport.vue'
+import CardShowcase from './CardShowcase.vue'
 import type { CameraCapture } from '../services/capture'
 
 const props = withDefaults(defineProps<{
@@ -29,6 +30,8 @@ const emit = defineEmits<{
   cancel: []
   'quantity-change': [quantity: number]
   'save-to-binder': []
+  back: []
+  'go-binder': []
 }>()
 const badgeLabel = computed(() => props.busy ? 'Identificando…' : props.card ? 'Encontrada' : props.captured ? 'Captura salva' : 'Aguardando leitura')
 const faceIndex = ref(0)
@@ -111,6 +114,8 @@ onBeforeUnmount(() => translationController?.abort())
 
 <template>
   <section class="details-panel" :class="{ 'details-minimal': compact }" :aria-labelledby="compact ? undefined : 'details-title'" :aria-label="compact ? 'Resultado da leitura' : undefined">
+    <CardShowcase v-if="compact && card && !busy" :card="card" :face="face" :image="image" :name="displayName" :type-line="displayTypeLine" :rules-text="displayRulesText" :flavor-text="displayFlavorText" :translating="translating" :translated="translated" :translation-error="translationError" :captured="captured" :capture-pair="capturePair" @back="emit('back')" @scan="emit('restart-camera')" @save="emit('save-to-binder')" @translate="toggleTranslation" @flip="changeFace" @preview="openCapturePreview" @go-binder="emit('go-binder')" />
+    <template v-else>
     <div v-if="!compact" class="panel-heading">
       <div class="heading-with-icon"><Sparkles :size="18" /><h2 id="details-title">Sua carta</h2></div>
       <span class="small-badge" :class="{ found: card }">{{ badgeLabel }}</span>
@@ -122,6 +127,7 @@ onBeforeUnmount(() => translationController?.abort())
     </figure>
 
     <CaptureExport v-if="capturePair && !compact" :capture="capturePair" />
+    <img v-if="compact && captured" class="compact-state-art" :src="captured" alt="Captura em análise" />
 
     <div v-if="busy" class="identification-process" role="status" aria-live="polite">
       <div class="identification-process-heading"><LoaderCircle :size="22" class="spinning" /><strong>{{ compact ? 'Identificando carta…' : status || 'Identificando a carta…' }}</strong></div>
@@ -197,6 +203,7 @@ onBeforeUnmount(() => translationController?.abort())
       <CaptureExport v-if="capturePair" :capture="capturePair" />
       <a v-if="card" class="scryfall-link" :href="card.scryfall_uri" target="_blank" rel="noopener noreferrer">Ver no Scryfall <ExternalLink :size="14" /></a>
     </details>
+    </template>
 
     <Teleport to="body">
       <div v-if="capturePreviewOpen" ref="captureLightbox" class="capture-lightbox" role="dialog" aria-modal="true" aria-label="Captura salva da carta" tabindex="-1" @click.self="capturePreviewOpen = false" @keydown.esc.stop="capturePreviewOpen = false">

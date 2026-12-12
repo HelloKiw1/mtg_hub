@@ -14,6 +14,11 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+function torchStream(supported = true) {
+  const track = { stop: vi.fn(), readyState: 'live', getSettings: () => ({ deviceId: 'rear' }), getCapabilities: () => ({ torch: supported }), applyConstraints: vi.fn().mockResolvedValue(undefined) }
+  return { track, value: { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream }
+}
+
 describe('camera hardware ownership', () => {
   it('prefers the rear camera, then cycles through actual cameras after releasing the previous stream', async () => {
     const rear = stream('rear'), front = stream('front'), wide = stream('wide')
@@ -100,6 +105,53 @@ describe('camera hardware ownership', () => {
     expect(await camera.open()).toBe(rear.value)
     expect(camera.selectNext()).toBe(false)
     camera.stop()
+    expect(rear.track.stop).toHaveBeenCalledOnce()
+  })
+
+  it('enables and disables the torch only when the current track supports it', async () => {
+    const rear = torchStream()
+    const camera = new CameraSource({ getUserMedia: vi.fn().mockResolvedValue(rear.value), enumerateDevices: vi.fn().mockResolvedValue([]) })
+    await camera.open()
+    expect(camera.torchSupported).toBe(true)
+    expect(await camera.setTorch(true)).toBe(true)
+    expect(camera.torchEnabled).toBe(true)
+    expect(rear.track.applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: true }] })
+    await camera.setTorch(false)
+    expect(camera.torchEnabled).toBe(false)
+    camera.stop()
+  })
+
+  it('does not pretend an unsupported camera has flash', async () => {
+    const front = torchStream(false)
+    const camera = new CameraSource({ getUserMedia: vi.fn().mockResolvedValue(front.value), enumerateDevices: vi.fn().mockResolvedValue([]) })
+    await camera.open()
+    expect(camera.torchSupported).toBe(false)
+    expect(await camera.setTorch(true)).toBe(false)
+    expect(front.track.applyConstraints).not.toHaveBeenCalled()
+    camera.stop()
+  })
+
+  it('keeps the flash state unchanged when the browser rejects its constraints', async () => {
+    const rear = torchStream()
+    rear.track.applyConstraints.mockRejectedValueOnce(new Error('Not supported'))
+    const camera = new CameraSource({ getUserMedia: vi.fn().mockResolvedValue(rear.value), enumerateDevices: vi.fn().mockResolvedValue([]) })
+    await camera.open()
+    await expect(camera.setTorch(true)).rejects.toThrow('Not supported')
+    expect(camera.torchEnabled).toBe(false)
+    camera.stop()
+  })
+
+  it('ignores a torch request completing after the camera has stopped', async () => {
+    const rear = torchStream(), pending = deferred<void>()
+    rear.track.applyConstraints.mockReturnValueOnce(pending.promise)
+    const camera = new CameraSource({ getUserMedia: vi.fn().mockResolvedValue(rear.value), enumerateDevices: vi.fn().mockResolvedValue([]) })
+    await camera.open()
+    const setting = camera.setTorch(true)
+    camera.stop()
+    pending.resolve()
+    expect(await setting).toBe(false)
+    expect(camera.torchEnabled).toBe(false)
+    expect(camera.torchSupported).toBe(false)
     expect(rear.track.stop).toHaveBeenCalledOnce()
   })
 })

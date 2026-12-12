@@ -3,7 +3,7 @@ import { nextTick } from 'vue'
 // Browser integration fixture: real Vue handlers and scan scheduling, synthetic
 // camera streams and worker responses. Never requests a physical camera.
 export async function runMobileFlow(app, card, picture) {
-  const checks = [], streams = [], requests = []
+  const checks = [], streams = [], requests = [], torchRequests = []
   const state = app._instance.setupState
   let allowDetection = false, denyPermission = false, detectionRequests = 0
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -32,6 +32,8 @@ export async function runMobileFlow(app, card, picture) {
       requests.push(id)
       const stream = canvas.captureStream(15)
       stream.getVideoTracks()[0].getSettings = () => ({ deviceId: id })
+      stream.getVideoTracks()[0].getCapabilities = () => ({ torch: id !== 'front' })
+      stream.getVideoTracks()[0].applyConstraints = async constraints => { torchRequests.push({ id, enabled: constraints.advanced?.[0]?.torch }) }
       streams.push(stream)
       return stream
     },
@@ -68,9 +70,17 @@ export async function runMobileFlow(app, card, picture) {
     assert(bounds.top === 0 && bounds.left === 0 && Math.abs(bounds.width - innerWidth) < 1 && Math.abs(bounds.height - innerHeight) < 1, 'Viewfinder fills the viewport')
     assert(document.querySelector('.site-header').getBoundingClientRect().height === 0 && document.querySelector('.details-panel').getBoundingClientRect().height === 0, 'Other panels disappear during capture')
     assert(document.body.classList.contains('mobile-camera-open'), 'Background scrolling is locked')
+    assert(!document.querySelector('.flash-camera').disabled, 'Supported rear camera enables the flash control')
+    document.querySelector('.flash-camera').click()
+    await until(() => camera.torchEnabled, 'Flash did not turn on')
+    assert(document.querySelector('.flash-camera').getAttribute('aria-pressed') === 'true' && torchRequests.at(-1).enabled === true, 'Flash applies the track constraint and exposes its on state')
+    document.querySelector('.flash-camera').click()
+    await until(() => !camera.torchEnabled, 'Flash did not turn off')
+    assert(torchRequests.at(-1).enabled === false, 'Flash can be turned off explicitly')
     for (const id of ['front', 'wide']) {
       document.querySelector('.switch-camera').click()
       await until(() => !camera.starting && camera.active && requests.at(-1) === id, 'Camera did not switch to ' + id)
+      assert(!camera.torchEnabled && document.querySelector('.flash-camera').disabled === (id === 'front'), 'Switch resets flash and detects support on ' + id)
     }
     assert(requests.slice(0, 3).join(',') === 'rear,front,wide', 'Switch cycles through available device ids')
     document.querySelector('.manual-capture-button').click()
@@ -84,7 +94,27 @@ export async function runMobileFlow(app, card, picture) {
     await until(() => state.selected?.id === card.id && !state.busy, 'OCR and lookup fixture did not produce the result')
     const pair = state.capturePair, count = detectionRequests
     assert(!document.querySelector('.camera-fullscreen') && document.querySelector('.scanner-panel').getBoundingClientRect().height === 0, 'Result is shown with the viewfinder hidden')
-    assert(!document.body.classList.contains('mobile-camera-open'), 'Result can scroll normally')
+    assert(!document.body.classList.contains('mobile-camera-open'), 'Result exits camera mode')
+    assert(document.documentElement.scrollHeight === innerHeight, 'Result stays within the viewport')
+    // ResizeObserver paginates once the new result has completed its layout.
+    await wait(80); await nextTick()
+    let abilityPages = 0
+    while (true) {
+      const overflowing = [...document.querySelectorAll('.ability-note p')].filter(el => el.scrollHeight > el.clientHeight + 2)
+      if(overflowing.length) throw new Error('Ability content exceeds its panel: '+JSON.stringify(overflowing.map(el=>({text:el.innerText,height:el.clientHeight,scroll:el.scrollHeight,stage:document.querySelector('.showcase-note-stage').getBoundingClientRect().height}))))
+      assert(true, 'Ability page ' + (++abilityPages) + ' fits without scrolling')
+      const next = document.querySelector('[aria-label="Próximas habilidades"]')
+      if (next.disabled) break
+      if (abilityPages > 100) throw new Error('Ability pagination did not terminate')
+      next.click(); await nextTick(); await wait(30)
+    }
+    document.querySelector('[aria-label="Mais opções da carta"]').click()
+    await nextTick()
+    assert(document.querySelector('.showcase-options[open]'), 'Result options open')
+    document.querySelector('.showcase-options .card-info-button').click()
+    await nextTick()
+    assert(!document.querySelector('.showcase-options[open]') && document.querySelector('.card-info-dialog'), 'Edition information opens in front of the result')
+    document.querySelector('.card-info-close').click(); await nextTick()
     cameraInstance.emit('capture', canvas, canvas)
     await wait(80)
     assert(state.capturePair === pair && state.selected?.id === card.id && detectionRequests === count, 'Late detections cannot replace the result or restart comparisons')
@@ -115,6 +145,29 @@ export async function runMobileFlow(app, card, picture) {
     document.querySelector('.stop-camera').click()
     await until(() => !camera.active && !camera.starting, 'Exit did not close the camera')
     assert(streams.at(-1).getTracks()[0].readyState === 'ended' && !document.body.classList.contains('mobile-camera-open'), 'Exit stops hardware and restores the page')
+    state.selected = null; state.captured = canvas.toDataURL(); state.candidates = Array.from({length:11},(_,i)=>({...card,id:'candidate-'+i,name:'Candidate '+i}))
+    await nextTick()
+    const seen = []
+    for(let page=0;page<3;page++) {
+      seen.push(...[...document.querySelectorAll('.candidate-image-grid button')].map(el=>el.getAttribute('aria-label')))
+      const next = document.querySelector('[aria-label="Próximas sugestões"]')
+      if(!next.disabled) { next.click(); await nextTick() }
+    }
+    assert(seen.length === 11 && new Set(seen).size === 11, 'Every suggested card is reachable through pagination')
+    document.querySelector('.candidate-image-grid button:last-child').click(); await nextTick()
+    assert(state.selected.id === 'candidate-10', 'A suggested card on the last page can be selected')
+    state.binder = Array.from({length:9},(_,i)=>({card:{...card,id:'binder-'+i},quantity:i+1})); state.activePage='binder'; await nextTick()
+    const entries = []
+    for(let page=0;page<3;page++) {
+      entries.push(...document.querySelectorAll('.binder-card'))
+      const next = document.querySelector('[aria-label="Próxima página do fichário"]')
+      if(!next.disabled) { next.click(); await nextTick() }
+    }
+    assert(entries.length === 9, 'Every binder entry is reachable through pagination')
+    document.querySelector('.binder-card').click(); await nextTick()
+    assert(document.querySelector('.binder-detail-overlay .card-showcase') && document.querySelector('.quantity-stepper'), 'Binder details use the card showcase with quantity controls')
+    document.querySelector('[aria-label="Fechar detalhes"]').click(); await nextTick()
+    document.querySelector('.mobile-tabbar button').click(); await nextTick()
     denyPermission = true
     document.querySelector('.camera-empty button').click()
     await until(() => state.error && !camera.starting, 'Permission denial did not reach the page')

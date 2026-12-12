@@ -7,6 +7,7 @@ import type { CameraCapture } from './services/capture'
 import CardDetails from './components/CardDetails.vue'
 import CardBinder from './components/CardBinder.vue'
 import LiveCamera from './components/LiveCamera.vue'
+import CardCandidates from './components/CardCandidates.vue'
 import { alignCardForOcr, cardOcrRegions, decodeImage, prepareOcr, prepareOcrField } from './services/image'
 import { extractOcrNames, recognizeCardTitle } from './services/ocr'
 import { extractCardClues, lookupCards, lookupCardsByClues, lookupCardsByIds, LookupError } from './services/scryfall'
@@ -23,6 +24,7 @@ const cameraStarting = ref(false)
 const mobileQuery = window.matchMedia('(max-width: 1024px)')
 const mobileLayout = ref(mobileQuery.matches)
 const cameraViewfinder = ref(false)
+const mobileSearchOpen = ref(false)
 const busy = ref(false)
 const binderBusy = ref(false)
 const status = ref('')
@@ -47,6 +49,7 @@ const mobileCameraOpen = computed(() => mobileLayout.value && cameraViewfinder.v
 const hasMobileOutcome = computed(() => Boolean(captured.value || selected.value || busy.value || candidates.value.length))
 function updateMobileLayout() { mobileLayout.value = mobileQuery.matches }
 watch(mobileCameraOpen, (open) => { document.body.classList.toggle('mobile-camera-open', open) })
+watch(mobileLayout, (mobile) => { document.body.classList.toggle('mobile-layout', mobile) }, { immediate: true })
 watch(selected, (card) => { if (mobileLayout.value && card) liveCamera.value?.stop() })
 watch(mobileLayout, (mobile) => { if (mobile && (busy.value || selected.value)) liveCamera.value?.stop() })
 let worker: Worker | null = null
@@ -149,10 +152,11 @@ function goToBinder() {
 }
 
 function goToScanner() {
-  activePage.value = 'scanner'
+  if (mobileLayout.value) resetScan()
+  else activePage.value = 'scanner'
 }
 
-function restartScan() {
+function resetScan() {
   if (busy.value) cancelLookup()
   liveCamera.value?.stop()
   activePage.value = 'scanner'
@@ -166,8 +170,16 @@ function restartScan() {
   visualMessage.value = ''
   error.value = ''
   hasScanned.value = false
+  successMessage.value = ''
+  if (manualSearch.value) manualSearch.value.open = false
+}
+
+function restartScan() {
+  resetScan()
   void liveCamera.value?.start()
 }
+
+function openManualSearch() { if (manualSearch.value) manualSearch.value.open = true }
 
 function persistBinder(entries: BinderEntry[]): boolean {
   try {
@@ -443,6 +455,7 @@ function cancelLookup() {
 onBeforeUnmount(() => {
   mobileQuery.removeEventListener('change', updateMobileLayout)
   document.body.classList.remove('mobile-camera-open')
+  document.body.classList.remove('mobile-layout')
   disposed = true
   clearIdentificationNoticeTimer()
   cancelLookup()
@@ -451,17 +464,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'scanner-active': activePage === 'scanner', 'mobile-scanner': mobileLayout && activePage === 'scanner', 'mobile-result': mobileLayout && hasMobileOutcome, 'mobile-viewfinder': mobileCameraOpen }">
+  <div class="app-shell" :class="{ 'scanner-active': activePage === 'scanner', 'mobile-app': mobileLayout, 'mobile-scanner': mobileLayout && activePage === 'scanner', 'mobile-result': mobileLayout && hasMobileOutcome, 'mobile-viewfinder': mobileCameraOpen, 'mobile-choosing': mobileLayout && !selected && candidates.length > 1 }">
     <header v-show="!mobileCameraOpen && (!mobileLayout || !hasMobileOutcome || activePage === 'binder')" class="site-header">
       <a href="/" class="brand" aria-label="mtg.hub, início"><span class="brand-symbol"><Diamond :size="25" :stroke-width="1.5" /></span><span>mtg<span class="brand-dot">.</span>hub</span></a>
       <div class="header-divider"></div>
       <div class="current-section"><ScanLine v-if="activePage === 'scanner'" :size="16" /><BookOpen v-else :size="16" />{{ activePage === 'scanner' ? 'Scanner' : 'Fichário' }}</div>
-      <button class="header-nav" @click="activePage === 'scanner' ? goToBinder() : goToScanner()">{{ activePage === 'scanner' ? 'Fichário' : 'Voltar ao scanner' }}</button>
+      <button v-if="!mobileLayout" class="header-nav" @click="activePage === 'scanner' ? goToBinder() : goToScanner()">{{ activePage === 'scanner' ? 'Fichário' : 'Voltar ao scanner' }}</button>
       <span class="version-label">PRIMEIRO CAPÍTULO <span>v0.1</span></span>
     </header>
 
     <main>
-      <div v-if="error" v-show="!mobileCameraOpen" class="error-message" role="alert"><Info :size="19" /><p>{{ error }}</p><button aria-label="Fechar aviso" @click="error = ''"><X :size="17" /></button></div>
+      <div v-if="error" v-show="!mobileCameraOpen && (!mobileLayout || candidates.length < 2)" class="error-message" role="alert"><Info :size="19" /><p>{{ error }}</p><button aria-label="Fechar aviso" @click="error = ''"><X :size="17" /></button></div>
       <div v-if="successMessage" v-show="!mobileCameraOpen" class="success-message" role="status"><Check :size="17" /><p>{{ successMessage }}</p><button aria-label="Fechar aviso" @click="successMessage = ''"><X :size="17" /></button></div>
 
       <template v-if="activePage === 'scanner'">
@@ -486,21 +499,23 @@ onBeforeUnmount(() => {
             <div v-if="!mobileLayout" class="capture-tip"><Info :size="17" /><p>Uma boa luz faz toda a diferença. Deixe o nome visível e evite reflexos no plástico.</p></div>
           </section>
 
-          <CardDetails v-show="!mobileLayout || !cameraViewfinder && hasMobileOutcome" :compact="mobileLayout" :card="selected" :captured="captured" :capture-pair="capturePair" :busy="busy" :status="status" :progress="progress" :error="error" :has-candidates="candidates.length > 1" :can-retry="Boolean(lastCanvas)" :quantity="cardQuantity" @retry="lastCanvas && identify(lastCanvas)" @restart-camera="restartScan" @cancel="cancelLookup" @quantity-change="updateCardQuantity" @save-to-binder="openSaveDialog" />
+          <CardDetails v-show="!mobileLayout || !cameraViewfinder && hasMobileOutcome && !(candidates.length > 1 && !selected && !busy)" :compact="mobileLayout" :card="selected" :captured="captured" :capture-pair="capturePair" :busy="busy" :status="status" :progress="progress" :error="error" :has-candidates="candidates.length > 1" :can-retry="Boolean(lastCanvas)" :quantity="cardQuantity" @retry="lastCanvas && identify(lastCanvas)" @restart-camera="restartScan" @cancel="cancelLookup" @quantity-change="updateCardQuantity" @save-to-binder="openSaveDialog" @back="resetScan" @go-binder="goToBinder" />
         </div>
 
-        <section v-if="candidates.length > 1 && (!mobileLayout || !selected && !cameraViewfinder)" class="candidate-panel" aria-labelledby="candidate-title"><h2 id="candidate-title">Qual destas é a sua carta?</h2><p v-if="!mobileLayout">{{ visualMessage || (candidates[0]?.match === 'clue' ? 'Comparamos as pistas visíveis da carta. Escolha a correspondência correta.' : 'O nome lido corresponde a mais de uma carta. Escolha para ver os detalhes.') }}</p><div class="candidate-list"><button v-for="card in candidates" :key="card.id" :class="{ active: selected?.id === card.id }" @click="selectCandidate(card)"><Check v-if="selected?.id === card.id" :size="16" /><span>{{ card.printed_name ?? card.name }}</span><small v-if="!mobileLayout && card.visualSimilarity !== undefined">{{ Math.round(card.visualSimilarity * 100) }}% visual</small></button></div></section>
+        <CardCandidates v-if="mobileLayout && candidates.length > 1 && !selected && !cameraViewfinder && !busy" :cards="candidates" @select="selectCandidate" @scan="restartScan" @search="openManualSearch" @back="resetScan" />
+        <section v-else-if="!mobileLayout && candidates.length > 1" class="candidate-panel" aria-labelledby="candidate-title"><h2 id="candidate-title">Qual destas é a sua carta?</h2><p>{{ visualMessage || (candidates[0]?.match === 'clue' ? 'Comparamos as pistas visíveis da carta. Escolha a correspondência correta.' : 'O nome lido corresponde a mais de uma carta. Escolha para ver os detalhes.') }}</p><div class="candidate-list"><button v-for="card in candidates" :key="card.id" :class="{ active: selected?.id === card.id }" @click="selectCandidate(card)"><Check v-if="selected?.id === card.id" :size="16" /><span>{{ card.printed_name ?? card.name }}</span><small v-if="card.visualSimilarity !== undefined">{{ Math.round(card.visualSimilarity * 100) }}% visual</small></button></div></section>
 
-        <details v-show="!mobileLayout || !cameraViewfinder && !selected && !busy" ref="manualSearch" class="manual-search" :open="hasScanned && !selected && !busy || undefined">
-          <summary><span><Search :size="17" /> Quer procurar pelo nome?</span><ChevronDown :size="17" /></summary>
+        <details v-show="!mobileLayout || !cameraViewfinder && !selected && !busy" ref="manualSearch" class="manual-search" :class="{ 'mobile-search-open': mobileLayout && mobileSearchOpen }" :role="mobileLayout && mobileSearchOpen ? 'dialog' : undefined" :aria-modal="mobileLayout && mobileSearchOpen ? true : undefined" :open="!mobileLayout && hasScanned && !selected && !busy || undefined" @toggle="mobileSearchOpen = manualSearch?.open ?? false" @keydown.esc.stop="manualSearch && (manualSearch.open = false)">
+          <summary><span><Search :size="17" /> {{ mobileLayout ? 'Buscar pelo nome' : 'Quer procurar pelo nome?' }}</span><X v-if="mobileLayout && mobileSearchOpen" :size="20" /><ChevronDown v-else :size="17" /></summary>
           <form @submit.prevent="searchByName"><label for="card-name">Nome da carta em português ou inglês</label><div class="search-row"><input id="card-name" v-model="manualName" maxlength="120" placeholder="Ex.: Raio ou Lightning Bolt" autocomplete="off" :disabled="busy" /><button class="button secondary" :disabled="busy || manualName.trim().length < 3"><Search :size="17" /> Buscar carta</button></div><p>Útil para conferir uma leitura ou quando a câmera não estiver disponível.</p></form>
           <details v-if="recognizedText" class="ocr-text"><summary>Ver texto lido da imagem</summary><pre>{{ recognizedText }}</pre><button v-if="lastCanvas" class="button secondary" :disabled="busy" @click="identify(lastCanvas)">Tentar ler novamente</button></details>
         </details>
 
         <div v-if="!mobileLayout" class="how-it-works"><div><span class="step-icon"><Camera :size="19" /></span><div><h3>Mostre sua carta</h3><p>O contorno aparece automaticamente.</p></div></div><div><span class="step-icon"><ScanLine :size="19" /></span><div><h3>Segure por um instante</h3><p>A leitura começa sem precisar clicar.</p></div></div><div><span class="step-icon"><Sparkles :size="19" /></span><div><h3>Explore os detalhes</h3><p>Imagem, habilidades e formatos.</p></div></div></div>
       </template>
-      <CardBinder v-else :entries="binder" :busy="binderBusy" @import-file="prepareBinderImport" @export-file="exportBinder" @quantity-change="changeBinderQuantity" @go-scanner="goToScanner" />
+      <CardBinder v-else :entries="binder" :compact="mobileLayout" :busy="binderBusy" @import-file="prepareBinderImport" @export-file="exportBinder" @quantity-change="changeBinderQuantity" @go-scanner="goToScanner" />
     </main>
+    <nav v-if="mobileLayout && !mobileCameraOpen && (activePage === 'binder' || !hasMobileOutcome)" class="mobile-tabbar" aria-label="Navegação principal"><button :class="{ active: activePage === 'scanner' }" :aria-current="activePage === 'scanner' ? 'page' : undefined" @click="goToScanner"><ScanLine :size="21" /><span>Scanner</span></button><button :class="{ active: activePage === 'binder' }" :aria-current="activePage === 'binder' ? 'page' : undefined" @click="goToBinder"><BookOpen :size="21" /><span>Fichário</span></button></nav>
 
     <footer v-if="!mobileLayout"><span class="footer-brand">mtg<span>.</span>hub</span><p>Feito para quem tem sempre mais uma carta para descobrir.</p><span class="privacy-note"><ShieldCheck :size="15" /> A foto é processada no seu navegador.</span></footer>
 

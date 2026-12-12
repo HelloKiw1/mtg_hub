@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowDownToLine, ArrowUpFromLine, BookOpen, LoaderCircle, X } from '@lucide/vue'
+import { ArrowDownToLine, ArrowUpFromLine, BookOpen, ChevronLeft, ChevronRight, LoaderCircle, X } from '@lucide/vue'
 import type { BinderEntry } from '../services/binder'
 import type { MagicCard } from '../types'
 import ManaCost from './ManaCost.vue'
 import ManaText from './ManaText.vue'
 import QuantityStepper from './QuantityStepper.vue'
 import CardReferenceInfo from './CardReferenceInfo.vue'
+import CardShowcase from './CardShowcase.vue'
 
-const props = withDefaults(defineProps<{ entries: BinderEntry[]; busy?: boolean }>(), { busy: false })
+const props = withDefaults(defineProps<{ entries: BinderEntry[]; busy?: boolean; compact?: boolean }>(), { busy: false })
 const emit = defineEmits<{
   importFile: [file: File]
   exportFile: []
@@ -18,6 +19,9 @@ const emit = defineEmits<{
 const importInput = ref<HTMLInputElement | null>(null)
 const selectedId = ref<string | null>(null)
 const faceIndex = ref(0)
+const page = ref(0)
+const pages = computed(() => Math.max(1, Math.ceil(props.entries.length / 4)))
+const visibleEntries = computed(() => props.compact ? props.entries.slice(page.value * 4, page.value * 4 + 4) : props.entries)
 const failedImages = ref(new Set<string>())
 const selectedEntry = computed(() => props.entries.find((entry) => entry.card.id === selectedId.value) ?? null)
 const cardCount = computed(() => props.entries.reduce((sum, entry) => sum + entry.quantity, 0))
@@ -45,6 +49,7 @@ function imageFailed() {
   if (selectedEntry.value) failedImages.value = new Set([...failedImages.value, selectedEntry.value.card.id])
 }
 watch(() => props.entries, (entries) => {
+  page.value = Math.min(page.value, pages.value - 1)
   if (selectedId.value && !entries.some((entry) => entry.card.id === selectedId.value)) closeDetails()
 })
 </script>
@@ -65,7 +70,7 @@ watch(() => props.entries, (entries) => {
     </div>
 
     <div v-if="entries.length" class="binder-grid">
-      <button v-for="entry in entries" :key="entry.card.id" class="binder-card" @click="openEntry(entry.card.id)">
+      <button v-for="entry in visibleEntries" :key="entry.card.id" class="binder-card" @click="openEntry(entry.card.id)">
         <div class="binder-card-image">
           <img v-if="cardImage(entry.card) && !failedImages.has(entry.card.id)" :src="cardImage(entry.card)" :alt="entry.card.printed_name ?? entry.card.name" loading="lazy" @error="failedImages = new Set([...failedImages, entry.card.id])" />
           <span v-else class="binder-card-placeholder"><BookOpen :size="26" /></span>
@@ -75,8 +80,9 @@ watch(() => props.entries, (entries) => {
         <span class="binder-card-set">{{ entry.card.set_name }}</span>
       </button>
     </div>
+    <nav v-if="compact && entries.length" class="mobile-pagination" aria-label="Páginas do fichário"><button :disabled="page === 0" aria-label="Página anterior do fichário" @click="page--"><ChevronLeft :size="20" /></button><span>{{ page + 1 }} <i>/ {{ pages }}</i></span><button :disabled="page + 1 >= pages" aria-label="Próxima página do fichário" @click="page++"><ChevronRight :size="20" /></button></nav>
 
-    <div v-else class="binder-empty">
+    <div v-if="!entries.length" class="binder-empty">
       <BookOpen :size="32" />
       <h2>Seu fichário está vazio</h2>
       <p>Identifique uma carta no scanner e salve-a aqui para começar sua coleção.</p>
@@ -85,7 +91,8 @@ watch(() => props.entries, (entries) => {
 
     <Teleport to="body">
       <div v-if="selectedEntry" class="binder-detail-overlay" role="dialog" aria-modal="true" aria-label="Detalhes da carta no fichário" @click.self="closeDetails" @keydown.esc.stop="closeDetails">
-        <section class="binder-detail-dialog">
+        <CardShowcase v-if="compact" binder :card="selectedEntry.card" :face="selectedFace" :image="selectedImage" :name="selectedFace?.printed_name ?? selectedFace?.name" :type-line="selectedFace?.printed_type_line ?? selectedFace?.type_line" :rules-text="selectedFace?.printed_text ?? selectedFace?.oracle_text" :flavor-text="selectedFace?.flavor_text" :quantity="selectedEntry.quantity" @back="closeDetails" @scan="closeDetails(); emit('goScanner')" @go-binder="closeDetails" @quantity-change="setQuantity" @flip="flipFace" />
+        <section v-else class="binder-detail-dialog">
           <button class="binder-dialog-close" aria-label="Fechar detalhes" @click="closeDetails"><X :size="22" /></button>
           <div class="binder-dialog-image">
             <img v-if="selectedImage && !failedImages.has(selectedEntry.card.id)" :src="selectedImage" :alt="selectedFace?.printed_name ?? selectedFace?.name" @error="imageFailed" />

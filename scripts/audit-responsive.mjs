@@ -11,12 +11,12 @@ const label = process.env.RESPONSIVE_LABEL ?? 'current'
 const retryFailed = process.argv.includes('--retry-failed')
 const requested = process.argv.slice(2).filter(arg=>!arg.startsWith('--'))
 const sizes = requested.length ? requested.map((value) => value.split('x').map(Number)) : [[320,568],[360,640],[390,844],[430,932],[768,1024],[844,390],[1280,720]]
-const scenarios = (process.env.RESPONSIVE_SCENARIOS ?? 'home,search,camera,manual,result,reading,retry,binder,binder-dialog,save,info,capture-export').split(',')
+const scenarios = (process.env.RESPONSIVE_SCENARIOS ?? 'home,search,camera,manual,result,reading,retry,candidates,binder,binder-dialog,save,info,capture-export').split(',')
 await mkdir(output, { recursive: true })
 for (const name of ['responsive-frame.html','responsive-app.html']) await writeFile(resolve(root,'.qa',name),await readFile(resolve(root,'scripts',name)))
 const profileRoot = resolve(output, 'profiles')
 await mkdir(profileRoot, { recursive: true })
-const failedCase = row => row.error||row.overflowCount||row.scrollWidth>row.clientWidth||row.manualHelpOverlaps||row.width<=1024&&row.smallTargets?.length||row.dialogs?.some(dialog=>dialog.top<-.75||dialog.bottom>row.height+.75)
+const failedCase = row => row.error||row.overflowCount||row.scrollWidth>row.clientWidth||row.manualHelpOverlaps||row.offscreenControls?.length||row.abilityOverflow?.length||row.width<=1024&&(row.smallTargets?.length||row.scrollHeight>row.height+1)||row.dialogs?.some(dialog=>dialog.top<-.75||dialog.bottom>row.height+.75)
 const previous = retryFailed ? JSON.parse(await readFile(resolve(output,label+'-results.json'),'utf8')) : []
 const exec = promisify(execFile), results = previous.filter(row=>!failedCase(row))
 const cases = retryFailed ? previous.filter(failedCase).map(row=>{const [,width,height,scenario]=row.id.match(/-(\d+)x(\d+)-(.+)$/);return{width:Number(width),height:Number(height),scenario}}) : sizes.flatMap(([width,height])=>scenarios.map(scenario=>({width,height,scenario})))

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Aperture, Camera, CameraOff, Check, LoaderCircle, SwitchCamera, X } from '@lucide/vue'
+import { Aperture, Camera, CameraOff, Check, LoaderCircle, ScanLine, SwitchCamera, X, Zap, ZapOff } from '@lucide/vue'
 import { cameraCrop } from '../services/image'
 import { cornerDistance, findCardAtPoint, LiveCardTracker, LiveScanGate } from '../services/liveGeometry'
 import type { CardDetection, Point, Quad, ScanState } from '../services/liveGeometry'
@@ -32,6 +32,10 @@ const manualPreview = ref<HTMLImageElement | null>(null)
 const dragStart = ref<Point | null>(null)
 const dragEnd = ref<Point | null>(null)
 const cameraCount = ref(0)
+const torchAvailable = ref(false)
+const torchEnabled = ref(false)
+const torchBusy = ref(false)
+const torchError = ref('')
 const stage = ref<HTMLElement | null>(null)
 const viewfinderOpen = computed(() => active.value || starting.value || manualSelection.value)
 const fullscreen = computed(() => props.immersive && viewfinderOpen.value)
@@ -41,6 +45,7 @@ let cameraSource: CameraSource | null = null
 let vision: VisionClient | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 let generation = 0
+let torchOperation = 0
 let sequence = 0
 let currentToken: number | null = null
 let pendingResult = false
@@ -120,6 +125,11 @@ function stop() {
   vision?.close()
   vision = null
   cameraSource?.stop()
+  ++torchOperation
+  torchBusy.value = false
+  torchAvailable.value = false
+  torchEnabled.value = false
+  torchError.value = ''
   if (video.value) video.value.srcObject = null
   active.value = false
   starting.value = false
@@ -147,6 +157,10 @@ function pauseCameraForManualSelection() {
   timer = null
   invalidate()
   cameraSource?.stop()
+  ++torchOperation
+  torchBusy.value = false
+  torchAvailable.value = false
+  torchEnabled.value = false
   if (video.value) {
     video.value.pause()
     video.value.srcObject = null
@@ -329,6 +343,7 @@ async function start() {
     if (!acquired) return
     if (destroyed || generation !== session) { acquired.getTracks().forEach((track) => track.stop()); return }
     cameraCount.value = cameraSource.devices.length
+    torchAvailable.value = cameraSource.torchSupported
     active.value = true
     emit('active', true)
     await nextTick()
@@ -359,6 +374,19 @@ async function start() {
 async function switchCamera() {
   if (starting.value || props.busy || !cameraSource?.selectNext()) return
   await start()
+}
+
+async function toggleTorch() {
+  const source = cameraSource
+  if (!source || torchBusy.value || starting.value || !active.value) return
+  torchBusy.value = true
+  const operation = ++torchOperation
+  torchError.value = ''
+  try {
+    if (await source.setTorch(!torchEnabled.value) && operation === torchOperation) torchEnabled.value = source.torchEnabled
+  } catch {
+    if (active.value && source === cameraSource && operation === torchOperation) torchError.value = 'Não foi possível alterar o flash nesta câmera.'
+  } finally { if (operation === torchOperation) torchBusy.value = false }
 }
 
 function getFrame(maxWidth: number): PixelFrame | null {
@@ -479,6 +507,8 @@ onBeforeUnmount(() => { destroyed = true; stop() })
       <div v-if="manualBusy" class="manual-selection-loading" role="status"><LoaderCircle :size="23" class="spinning" /> Encontrando a carta…</div>
     </div>
     <div v-else-if="!active" class="camera-empty">
+      <div v-if="immersive && !fullscreen" class="mobile-camera-emblem" aria-hidden="true"><ScanLine :size="58" :stroke-width="1.1" /><span></span></div>
+      <p v-if="immersive && !fullscreen" class="mobile-camera-prompt">Uma carta. Uma descoberta.</p>
       <div v-if="!immersive" class="camera-illustration" aria-hidden="true"><div class="illustration-card"><Aperture :size="35" :stroke-width="1" /></div><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span></div>
       <h3 v-if="!immersive">Sua câmera, seu portal.</h3><p v-if="!immersive && busy">A identificação continua em “Sua carta”.<br />Você não precisa manter a câmera ligada.</p><p v-else-if="!immersive">Mostre uma carta de Magic.<br />A captura começa automaticamente.</p>
       <button class="button primary" :disabled="busy || starting" @click="start"><LoaderCircle v-if="starting" :size="17" class="spinning" /><Camera v-else :size="17" />{{ starting ? 'Iniciando câmera…' : 'Ativar câmera' }}</button>
@@ -486,6 +516,7 @@ onBeforeUnmount(() => { destroyed = true; stop() })
     </div>
 
     <template v-else>
+      <div v-if="immersive && !currentCorners && detectorReady" class="camera-framing-guide" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <svg class="card-outlines" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
         <g v-for="(card, index) in detections" :key="index">
           <polygon :points="outline(card)" :class="{ primary: isPrimary(card), reading: isPrimary(card) && scanState === 'reading', identified: isPrimary(card) && scanState === 'identified' }" vector-effect="non-scaling-stroke" />
@@ -498,12 +529,15 @@ onBeforeUnmount(() => { destroyed = true; stop() })
       <div v-if="currentCorners && scanState === 'reading'" class="live-card-badge" :style="badgePosition"><Check :size="20" /><span>Captura salva</span></div>
       <div v-else-if="currentCorners && scanState === 'identified'" class="live-card-badge identified" :style="badgePosition"><Check :size="20" /><span>{{ resultName || 'Carta identificada' }}</span></div>
       <div class="guide-caption live-caption" role="status" aria-live="polite">{{ liveMessage }}</div>
+      <span v-if="immersive" class="shutter-label">Capturar</span>
     </template>
 
     <div v-if="viewfinderOpen" class="camera-toolbar">
       <button class="stop-camera" :title="immersive ? 'Sair da câmera' : 'Desligar câmera'" :aria-label="immersive ? 'Sair da câmera' : 'Desligar câmera'" @click.stop="stop"><X v-if="immersive" :size="22" /><CameraOff v-else :size="18" /></button>
       <button v-if="!manualSelection" class="switch-camera" :disabled="starting || busy || cameraCount < 2" :title="cameraCount < 2 ? 'Somente uma câmera disponível' : 'Trocar câmera'" aria-label="Trocar câmera" @click.stop="switchCamera"><SwitchCamera :size="22" /></button>
+      <button v-if="!manualSelection && active" class="flash-camera" :class="{ 'is-on': torchEnabled }" :disabled="starting || torchBusy || !torchAvailable" :aria-pressed="torchEnabled" :aria-label="torchAvailable ? torchEnabled ? 'Desligar flash' : 'Ligar flash' : 'Flash indisponível nesta câmera'" :title="torchAvailable ? torchEnabled ? 'Desligar flash' : 'Ligar flash' : 'Flash indisponível nesta câmera'" @click.stop="toggleTorch"><Zap v-if="torchEnabled" :size="21" /><ZapOff v-else :size="21" /></button>
     </div>
+    <p v-if="torchError" class="camera-tool-notice" role="status">{{ torchError }}</p>
     <div v-if="fullscreen && !active && !manualSelection" class="detector-starting" role="status"><LoaderCircle :size="24" class="spinning" /><span>Abrindo câmera…</span></div>
 
   </div>

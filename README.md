@@ -21,7 +21,9 @@ npm run preview
 ## O que esta versão faz
 
 - Solicita a câmera somente ao clicar em **Ativar câmera**, com preferência pela câmera traseira no celular.
-- No celular e tablet (até 1024 pixels), abre a câmera ocupando a tela inteira da página, com ações de sair, trocar de câmera e capturar manualmente. Após salvar uma captura automática ou manual, desliga o vídeo e o detector e identifica somente essa foto. O resultado permanece até tocar em **Escanear outra carta**. Detalhes, captura e exportação de fotos ficam em opções recolhidas.
+- No celular e tablet (até 1024 pixels), as páginas principais ocupam a altura disponível, com navegação inferior entre Scanner e Fichário. Sugestões e fichário mostram quatro cartas por página. A busca pelo nome ocupa uma tela própria.
+- A câmera ocupa a tela inteira da página, com sair, trocar de câmera, capturar manualmente e ligar/desligar o flash contínuo quando o navegador e a câmera oferecem `torch`. O flash começa desligado a cada abertura/troca de câmera. Após uma captura automática ou manual, desliga o vídeo e o detector e identifica somente essa foto.
+- O resultado móvel segue a composição das referências do MTG Arena: carta em destaque sobre fundo escurecido, painéis de habilidades, atributos e ações sempre visíveis. Em pé, os painéis ficam abaixo da carta; na horizontal, ao lado. Habilidades longas usam páginas, preservando todo o texto. Imagem ampliada, tradução, dados da edição e capturas ficam em opções. Diálogos extensos podem ter rolagem interna.
 - Detecta automaticamente os contornos de possíveis cartas no vídeo usando OpenCV.js em um Web Worker. Combina bordas fracas/fortes, segmentos de reta e verificações da moldura para recuperar lados interrompidos pelos dedos.
 - Mostra um contorno acompanhando cada carta visível e identifica uma carta por vez, priorizando a carta maior. Após cerca de 900 ms de estabilidade, recorta a carta e corrige a perspectiva antes do OCR.
 - O contorno acompanha o movimento medido na imagem imediatamente, inclusive durante a análise. Usa detalhes da arte e do texto para estimar posição e perspectiva com fluxo óptico e homografia, descartando correspondências inconsistentes. A confirmação de estabilidade controla o início da leitura e não segura o contorno na posição anterior. Durante um movimento visualmente validado, a espera pela leitura continua; quando esse apoio se perde, o contorno antigo é retirado e a carta é procurada novamente.
@@ -36,7 +38,7 @@ npm run preview
 - Tenta alinhar fotos e recortes manuais com OpenCV e lê nome, custo, tipo, regras e atributos em regiões separadas com Tesseract.js (modelos inglês e português); se o nome não resolver, compara pistas para sugerir candidatas e mantém a leitura da carta inteira como fallback.
 - Quando há várias candidatas, compara localmente a arte da captura com as imagens de referência do Scryfall, ordena as opções por semelhança e só seleciona automaticamente quando a diferença é clara.
 - Exibe imagem, nome, custo de mana, tipo, habilidades e texto de ambientação; edição, raridade, idioma e legalidades ficam no diálogo do ícone de informação.
-- Renderiza os símbolos de mana do custo e das habilidades com os SVGs oficiais do Scryfall, permite consultar a versão oficial em português ou gerar uma tradução automática de cartas sem impressão localizada, e ampliar a captura usada na identificação.
+- Renderiza os símbolos de mana do custo e das habilidades com os SVGs oficiais do Scryfall e usa abreviações legíveis se essas imagens falharem. Permite consultar a versão oficial em português ou gerar uma tradução automática de cartas sem impressão localizada, e ampliar a captura usada na identificação.
 - Guarda cartas e quantidades no Fichário local do navegador. A coleção pode ser exportada ou importada em `.txt`; a importação permite somar quantidades ou substituir o fichário.
 - Permite escolher entre resultados ambíguos, virar cartas de duas faces e corrigir o nome manualmente.
 - Mantém a captura atual durante a sessão da página. Recarregar ou fechar a página limpa a captura; uma nova captura substitui a anterior. A foto não é armazenada no Fichário. Ao confirmar **Salvar as duas imagens**, envia apenas essa dupla ao servidor local para gravá-la em `img`.
@@ -70,9 +72,13 @@ npm test
 npm run build
 ```
 
-O layout também tem uma [verificação de responsividade](docs/responsividade.md), com 84 cenários em Chrome: larguras de 320 a 1280 pixels, celular na horizontal, tablet, câmera, resultados, fichário e diálogos. Dois cenários adicionais percorrem o fluxo móvel completo com três câmeras simuladas, incluindo troca, captura automática, resultado e nova leitura. Para repetir com o servidor de desenvolvimento em execução: `npm run check:responsive`. Consulte o documento para configurar a URL e o caminho do Chrome. Esse teste usa dados simulados e não substitui a conferência da câmera em um celular físico.
+O layout também tem uma [verificação de responsividade](docs/responsividade.md), com 91 cenários em Chrome: larguras de 320 a 1280 pixels, celular na horizontal, tablet, câmera, resultados, sugestões, fichário e diálogos. Cenários adicionais percorrem o fluxo móvel com três câmeras simuladas, controle do flash, todas as páginas de habilidades, sugestões e fichário. Para repetir com o servidor de desenvolvimento em execução: `npm run check:responsive`. Consulte o documento para configurar a URL e o caminho do Chrome. Esse teste usa dados simulados e não substitui a conferência da câmera e da lanterna em um celular físico.
 
 Testes cobrem extração de nomes e pistas, comparação perceptual de imagens, mapeamento da imagem da câmera, consultas ao Scryfall, contornos reais do OpenCV, correção de perspectiva, troca de carta, estabilidade, desaparecimento, cancelamento e limites de repetição. O fluxo ao vivo também foi validado em navegador com vídeo simulado de cartas públicas, incluindo retirada da carta, câmera desligada durante uma consulta lenta, cancelamento sem perda da foto e nova identificação da mesma captura; a qualidade com uma webcam física depende de foco, resolução e iluminação.
+
+## Atualização no Kiwiki
+
+A implantação no celular Kiwiki e a correção do atualizador automático estão registradas em [deploy/kiwiki](deploy/kiwiki/README.md).
 
 ## Fontes
 

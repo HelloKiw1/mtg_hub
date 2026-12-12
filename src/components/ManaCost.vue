@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { manaSymbolUrl, parseManaSymbols } from '../services/mana'
+import { parseManaSymbols } from '../services/mana'
+import ManaSymbol from './ManaSymbol.vue'
 
 const props = defineProps<{ cost?: string }>()
 const symbols = computed(() => parseManaSymbols(props.cost ?? ''))
@@ -8,6 +9,6 @@ const symbols = computed(() => parseManaSymbols(props.cost ?? ''))
 
 <template>
   <span v-if="symbols.length" class="mana-cost" role="img" :aria-label="`Custo de mana ${cost}`">
-    <img v-for="(symbol, index) in symbols" :key="`${symbol}-${index}`" class="mana-symbol" :src="manaSymbolUrl(symbol)" alt="" aria-hidden="true" />
+    <ManaSymbol v-for="(symbol, index) in symbols" :key="`${symbol}-${index}`" class="mana-symbol" :symbol="symbol" decorative />
   </span>
 </template>
