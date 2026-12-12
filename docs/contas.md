@@ -17,7 +17,7 @@ Os detalhes públicos das cartas são recuperados do Scryfall ao entrar. Se esse
 
 Fichário e decks exigem uma conta. O aplicativo não grava novas cartas ou listas no localStorage/IndexedDB. Sair da conta limpa essas listas da memória da página. O cookie de sessão continua sendo usado para login; o cache HTTP normal de recursos públicos, como imagens e código, não representa uma coleção de visitante.
 
-Se existir uma cópia criada pela versão antiga, ela é lida somente para uma transferência explícita em **Conta → Transferir fichário antigo**. As quantidades são somadas à conta após confirmação e a chave antiga é removida somente depois do salvamento no servidor. Sem essa transferência, a versão nova não exibe a cópia antiga como coleção nem a atualiza. Isso evita apagar cartas existentes durante a mudança. Importar `.txt` no fichário da conta mantém as opções de somar ou substituir. Falhas de rede nunca são convertidas em salvamento local.
+O fichário antigo do navegador e sua opção de transferência foram removidos. Ao abrir o aplicativo, somente a chave antiga `mtg-hub:binder:v1` é apagada, sem carregar seu conteúdo ou enviá-lo à conta. Se o navegador bloquear o acesso ao armazenamento, o aplicativo continua funcionando e ignora esses dados. Cartas e decks já salvos no servidor são preservados. Importar `.txt` no fichário da conta mantém as opções de somar ou substituir. Falhas de rede nunca são convertidas em salvamento local.
 
 ## Decks
 
@@ -33,7 +33,7 @@ Versões impedem que duas abas/dispositivos sobrescrevam coleções desatualizad
 
 ## Autenticação
 
-Cadastro por usuário e senha, sem coleta de e-mail. Senhas de 12 a 128 caracteres Unicode, sem truncamento, protegidas por scrypt com salt individual, N=32768, r=8, p=3, chave de 64 bytes. Este é um dos [perfis recomendados pela OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt), com 32 MiB por operação, e somente uma derivação por vez para limitar o consumo no celular. O Node já fornece essa função, sem dependência nativa adicional.
+Cadastro por usuário e senha, sem coleta de e-mail. Senhas de 6 a 128 caracteres Unicode, sem truncamento, protegidas por scrypt com salt individual, N=32768, r=8, p=3, chave de 64 bytes. Este é um dos [perfis recomendados pela OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt), com 32 MiB por operação, e somente uma derivação por vez para limitar o consumo no celular. O Node já fornece essa função, sem dependência nativa adicional.
 
 Cookies de produção `__Host-mtg_session`: `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, sem `Domain`. No desenvolvimento em localhost usa-se um cookie sem Secure. As sessões expiram após 30 dias ou 7 dias sem uso. Login renova a sessão atual; logout revoga o token no banco; mudar a senha revoga todas as sessões anteriores. Não se gravam senhas ou tokens no localStorage.
 
@@ -57,8 +57,8 @@ O script não substitui backups existentes. Guardar uma cópia privada fora do c
 
 ## Validação desta alteração
 
-- 172 testes automatizados passaram. Cobrem contas e isolamento, migração aditiva de um banco anterior, versões concorrentes, vínculo da capa, quantidades, cores, formatos TXT e comparação de cartas entre edições. Uma fila de início de requisições mantém o intervalo de consultas ao Scryfall mesmo quando coleção, capas e buscas carregam juntas.
-- Dois fluxos completos foram percorridos no Chrome contra a API SQLite real, usando `TCG_DATA_ROOT` isolado em `.qa`: contas/transferência do armazenamento antigo e decks. O segundo cria um deck com cartas possuídas e ausentes, verifica borda/filtro/quantidades, salva capa e cores, exporta e reimporta TXT, exclui somente a cópia importada e confirma que a coleção original permanece intacta. Logout não cria armazenamento local.
+- A suíte automatizada cobre contas e isolamento, migração aditiva de um banco anterior, versões concorrentes, vínculo da capa, quantidades, cores, formatos TXT e comparação de cartas entre edições. Uma fila de início de requisições mantém o intervalo de consultas ao Scryfall mesmo quando coleção, capas e buscas carregam juntas.
+- Dois fluxos do Chrome usam a API SQLite real, com `TCG_DATA_ROOT` isolado em `.qa`: contas e decks. O primeiro verifica a remoção do fichário antigo, o salvamento direto na conta, login, isolamento e logout. O segundo cria um deck com cartas possuídas e ausentes, verifica borda/filtro/quantidades, salva capa e cores, exporta e reimporta TXT, exclui somente a cópia importada e confirma que a coleção original permanece intacta. Logout não cria armazenamento local.
 - 45 cenários de layout/regressão passaram em 320×568, 390×844, 844×390, 568×320, 667×375 e 1280×720, incluindo câmera, fichário, decks, busca, metadados e estados vazios. Os controles foram verificados também dentro de cada carta, evitando sobreposição. A página móvel não ganha rolagem; formulários longos podem rolar dentro de diálogos.
 - Na instalação anterior das contas no Kiwiki, um banco separado validou cadastro, login, renovação de token, isolamento e reabertura. O banco privado foi inicializado com permissões 0700/0600 e primeiro backup consistente. A mudança de decks foi validada localmente com um banco de schema 1; não alterou a base de produção durante o desenvolvimento. O SSH não respondeu à tentativa de validação desta mudança no aparelho.
 

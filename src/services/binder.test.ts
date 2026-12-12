@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { MagicCard } from '../types'
-import { BINDER_STORAGE_KEY, loadBinder, mergeBinder, parseBinder, serializeBinder, updateBinderQuantity } from './binder'
+import { mergeBinder, parseBinder, serializeBinder, updateBinderQuantity } from './binder'
 
 const card: MagicCard = {
   id: 'card-1',
@@ -15,24 +15,7 @@ const card: MagicCard = {
   visualSimilarity: 0.9,
 }
 
-function makeStorage(initial: string | null = null) {
-  let value = initial
-  const storage = {
-    getItem: vi.fn(() => value),
-    setItem: vi.fn((_key: string, next: string) => { value = next }),
-  } as unknown as Storage
-  return { storage, read: () => value }
-}
-
-describe('binder storage and text format', () => {
-  it('reads the old local collection only for migration without writing to browser storage', () => {
-    const { storage } = makeStorage(JSON.stringify([{ card, quantity: 2 }]))
-    const loaded = loadBinder(storage)
-    expect(loaded[0]).toMatchObject({ card: { id: card.id, name: card.name }, quantity: 2 })
-    expect(storage.getItem).toHaveBeenCalledWith(BINDER_STORAGE_KEY)
-    expect(storage.setItem).not.toHaveBeenCalled()
-  })
-
+describe('binder quantities and text format', () => {
   it('exports tab-separated quantities and parses duplicate card IDs into one entry', () => {
     const text = serializeBinder([{ card, quantity: 2 }])
     expect(parseBinder(text)).toEqual([{ id: card.id, name: card.name, quantity: 2 }])
@@ -40,14 +23,9 @@ describe('binder storage and text format', () => {
       .toEqual([{ id: card.id, name: card.name, quantity: 3 }])
   })
 
-  it('rejects invalid quantities and malformed stored data', () => {
-    const { storage } = makeStorage()
+  it('rejects invalid quantities', () => {
     expect(() => updateBinderQuantity([], card, 0, 'set')).toThrow('número inteiro maior que zero')
     expect(() => parseBinder('# mtg.hub binder v1\n0\tcard-1\tLightning Bolt')).toThrow('Linha 2 inválida')
-
-    const invalidStorage = makeStorage(JSON.stringify([{ card, quantity: '2' }]))
-    expect(() => loadBinder(invalidStorage.storage)).toThrow('formato inválido')
-    expect(storage.getItem).not.toHaveBeenCalled()
   })
 
   it('sets, adds, and merges positive quantities by Scryfall ID', () => {

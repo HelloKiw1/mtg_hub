@@ -12,7 +12,7 @@ import { alignCardForOcr, cardOcrRegions, decodeImage, prepareOcr, prepareOcrFie
 import { extractOcrNames, recognizeCardTitle } from './services/ocr'
 import { extractCardClues, lookupCards, lookupCardsByClues, lookupCardsByIds, LookupError } from './services/scryfall'
 import { compareCardImages } from './services/visualMatch'
-import { BINDER_STORAGE_KEY, loadBinder, mergeBinder, parseBinder, serializeBinder, updateBinderQuantity } from './services/binder'
+import { mergeBinder, parseBinder, serializeBinder, updateBinderQuantity } from './services/binder'
 import type { BinderEntry, BinderQuantityMode } from './services/binder'
 import AccountDialog from './components/AccountDialog.vue'
 import { AccountError, accountRequest } from './services/account'
@@ -43,7 +43,6 @@ const manualName = ref('')
 const recognizedText = ref('')
 const visualMessage = ref('')
 const binder = ref<BinderEntry[]>([])
-const guestBinder = ref<BinderEntry[]>([])
 const binderTab = ref<'cards' | 'decks'>('cards')
 const decks = ref<DeckSummary[]>([])
 const accountUser = ref<AccountUser | null>(null)
@@ -195,7 +194,7 @@ function restartScan() {
 
 function openManualSearch() { if (manualSearch.value) manualSearch.value.open = true }
 
-function showGuestBinder() {
+function clearAccount() {
   ++accountGeneration
   accountUser.value = null
   collectionVersion = 0
@@ -243,18 +242,9 @@ async function refreshAccount() {
 }
 
 function loggedOut() {
-  showGuestBinder()
+  clearAccount()
   accountOpen.value = false
   successMessage.value = 'Você saiu. O fichário da conta continua salvo no servidor.'
-}
-
-async function importGuestBinder() {
-  if (!accountUser.value || !guestBinder.value.length || binderBusy.value || accountLoading.value) return
-  if (await persistBinder(mergeBinder(binder.value, guestBinder.value))) {
-    guestBinder.value = []
-    try { window.localStorage.removeItem(BINDER_STORAGE_KEY); accountNotice.value = 'Transferência concluída. A cópia antiga do navegador foi removida.' }
-    catch { accountNotice.value = 'Transferência concluída. O navegador impediu a remoção da cópia antiga.' }
-  } else accountNotice.value = error.value
 }
 
 async function persistBinder(entries: BinderEntry[]): Promise<boolean> {
@@ -273,7 +263,7 @@ async function persistBinder(entries: BinderEntry[]): Promise<boolean> {
     binder.value = entries
     return true
   } catch (cause) {
-    if (cause instanceof AccountError && cause.status === 401) { showGuestBinder(); accountOpen.value = true }
+    if (cause instanceof AccountError && cause.status === 401) { clearAccount(); accountOpen.value = true }
     error.value = cause instanceof Error ? `Não foi possível salvar o fichário: ${cause.message}` : 'Não foi possível salvar o fichário neste navegador.'
     if (cause instanceof AccountError && cause.status === 409) {
       accountNotice.value = cause.message
@@ -499,8 +489,8 @@ function acceptImage(canvas: HTMLCanvasElement) {
 
 onMounted(async () => {
   mobileQuery.addEventListener('change', updateMobileLayout)
-  try { guestBinder.value = loadBinder(window.localStorage) }
-  catch (cause) { error.value = cause instanceof Error ? cause.message : 'Não foi possível carregar o fichário salvo.' }
+  try { window.localStorage.removeItem('mtg-hub:binder:v1') }
+  catch { /* Scanning and account access also work when browser storage is blocked. */ }
   try { const state = await accountRequest(); if (state.user) await acceptAccount(state, false) }
   catch { /* A guest can keep scanning while the account server is unavailable. */ }
   finally { accountLoading.value = false }
@@ -616,13 +606,12 @@ onBeforeUnmount(() => {
       <section v-else class="binder-hub">
         <div v-if="!accountUser" class="binder-login">
           <BookOpen :size="36" /><h1>Seu fichário, sua conta</h1><p>Entre para guardar suas cartas e montar seus decks.</p>
-          <p v-if="guestBinder.length" class="account-hint">Há cartas antigas neste aparelho. Após entrar, você poderá transferi-las para sua conta.</p>
           <button class="button primary" :disabled="accountLoading" @click="accountOpen = true">{{ accountLoading ? 'Carregando…' : 'Entrar ou criar conta' }}</button>
         </div>
         <template v-else>
         <nav class="binder-tabs" aria-label="Áreas do fichário"><button :class="{ active: binderTab === 'cards' }" :aria-current="binderTab === 'cards' ? 'page' : undefined" @click="binderTab = 'cards'">Minhas cartas <span>{{ binder.length }}</span></button><button :class="{ active: binderTab === 'decks' }" :aria-current="binderTab === 'decks' ? 'page' : undefined" @click="binderTab = 'decks'">Decks <span>{{ decks.length }}</span></button></nav>
         <CardBinder v-if="binderTab === 'cards'" :key="accountUser.id" :entries="binder" :compact="mobileLayout" :busy="binderBusy || accountLoading" @import-file="prepareBinderImport" @export-file="exportBinder" @quantity-change="changeBinderQuantity" @go-scanner="goToScanner" />
-        <DeckLibrary v-else :key="accountUser.id" :decks="decks" :collection="binder" :compact="mobileLayout" :busy="accountLoading || binderBusy" @updated="decks = $event" @session-expired="showGuestBinder(); accountOpen = true" />
+        <DeckLibrary v-else :key="accountUser.id" :decks="decks" :collection="binder" :compact="mobileLayout" :busy="accountLoading || binderBusy" @updated="decks = $event" @session-expired="clearAccount(); accountOpen = true" />
         </template>
       </section>
     </main>
@@ -630,7 +619,7 @@ onBeforeUnmount(() => {
 
     <footer v-if="!mobileLayout"><span class="footer-brand">mtg<span>.</span>hub</span><p>Feito para quem tem sempre mais uma carta para descobrir.</p><span class="privacy-note"><ShieldCheck :size="15" /> A foto é processada no seu navegador.</span></footer>
 
-    <AccountDialog v-if="accountOpen" :user="accountUser" :loading="accountLoading || binderBusy" :guest-count="guestBinder.length" :notice="accountNotice" @close="accountOpen = false" @authenticated="acceptAccount" @logged-out="loggedOut" @import-guest="importGuestBinder" @refresh="refreshAccount" />
+    <AccountDialog v-if="accountOpen" :user="accountUser" :loading="accountLoading || binderBusy" :notice="accountNotice" @close="accountOpen = false" @authenticated="acceptAccount" @logged-out="loggedOut" @refresh="refreshAccount" />
     <Teleport to="body">
       <div v-if="saveDialogOpen && selected" class="app-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="save-dialog-title" @click.self="saveDialogOpen = false" @keydown.esc.stop="saveDialogOpen = false">
         <section class="app-modal">

@@ -21,7 +21,7 @@ function username(value: unknown) {
   return normalized
 }
 function password(value: unknown) {
-  if (typeof value !== 'string' || [...value].length < 12 || [...value].length > 128) return fail(400, 'A senha deve ter de 12 a 128 caracteres.')
+  if (typeof value !== 'string' || [...value].length < 6 || [...value].length > 128) return fail(400, 'A senha deve ter de 6 a 128 caracteres.')
   return value
 }
 // OWASP scrypt profile with 32 MiB RAM, suitable for the ARM phone server.

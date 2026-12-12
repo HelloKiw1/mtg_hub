@@ -8,7 +8,7 @@ import { AccountStore, accountsMiddleware } from './accounts'
 describe('accounts and private collections', () => {
   let root: string, store: AccountStore, clock = Date.now()
   let alice: Awaited<ReturnType<AccountStore['authenticate']>>, bob: typeof alice
-  const secret = 'senha de teste segura 123'
+  const secret = 'aB3!x9'
   const item = { id: '72f9c5e0-cb56-4900-a12a-123456789abc', name: 'Lightning Bolt', quantity: 3 }
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), 'mtg-accounts-'))
@@ -49,12 +49,19 @@ describe('accounts and private collections', () => {
     expect(store.session(alice.token)?.username).toBe('alice')
     expect(store.state(alice.state.user!).collection.entries[0]!.name).toBe(item.name)
   }, 60000)
-  it('changes passwords, invalidates existing sessions and supports logout', async () => {
-    const changed = await store.changePassword(bob.state.user!, secret, 'nova senha de teste 123')
+  it('rejects passwords shorter than six characters for registration and password changes', async () => {
+    await expect(store.authenticate('register', { username: 'short', password: 'abc12' }, 'short')).rejects.toMatchObject({ status: 400 })
+    await expect(store.changePassword(bob.state.user!, secret, 'abc12')).rejects.toMatchObject({ status: 400 })
+    expect(store.session(bob.token)?.username).toBe('bob')
+  })
+  it('changes passwords to six characters, invalidates existing sessions and supports logout', async () => {
+    const changed = await store.changePassword(bob.state.user!, secret, 'xy9!AB')
     expect(store.session(bob.token)).toBeNull()
     expect(store.session(changed.token)?.username).toBe('bob')
-    store.logout(changed.token)
-    expect(store.session(changed.token)).toBeNull()
+    const loggedIn = await store.authenticate('login', { username: 'bob', password: 'xy9!AB' }, 'second', changed.token)
+    expect(store.session(loggedIn.token)?.username).toBe('bob')
+    store.logout(loggedIn.token)
+    expect(store.session(loggedIn.token)).toBeNull()
   }, 60000)
   it('rejects cross-site requests and anonymous collection writes, protects private files and sets secure cookies', async () => {
     const middleware = accountsMiddleware(root, store)

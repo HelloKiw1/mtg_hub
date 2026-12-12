@@ -34,16 +34,19 @@ export async function runAccountFlow(app, fixture) {
     await until(() => state.accountUser?.username === name && !state.accountLoading && !state.accountOpen, 'Authentication did not finish')
   }
   const suffix = crypto.randomUUID().slice(0, 8), first = 'qa_a_' + suffix, second = 'qa_b_' + suffix
-  const secret = 'teste seguro com 12345'
+  const secret = 'aB3!x9'
   try {
     await until(() => !state.accountLoading, 'Initial session did not finish')
-    const guest = [{ card, quantity: 2 }]
-    localStorage.setItem('mtg-hub:binder:v1', JSON.stringify(guest)); state.guestBinder = guest; state.binder = []
+    assert(localStorage.getItem('mtg-hub:binder:v1') === null && state.binder.length === 0, 'Old browser collection is removed without being loaded')
     await open(); await clickText('Ainda não tenho conta'); await submit(first, secret, true)
     assert(state.binder.length === 0, 'New account does not inherit browser collection')
-    await open(); await clickText('Transferir fichário antigo'); await clickText('Confirmar transferência')
-    await until(() => state.binder[0]?.quantity === 2 && !state.binderBusy, 'Guest copy did not finish')
-    assert(state.guestBinder.length === 0 && localStorage.getItem('mtg-hub:binder:v1') === null, 'Successful migration removes old browser storage')
+    await open()
+    assert(!document.querySelector('.account-dialog').textContent.includes('Transferir fichário antigo'), 'Account has no old collection transfer option')
+    document.querySelector('[aria-label="Fechar conta"]').click(); await nextTick()
+    state.selected = card; state.cardQuantity = 2; state.openSaveDialog(); await nextTick()
+    await state.saveSelectedCard('set')
+    assert(state.binder[0]?.quantity === 2 && !state.binderBusy && !state.saveDialogOpen, 'Card is saved directly to the account')
+    await open()
     await clickText('Sair da conta'); await until(() => !state.accountUser && !state.accountOpen, 'Logout did not finish')
     assert(state.binder.length === 0, 'Logout clears private collection from memory')
     await open(); await clickText('Ainda não tenho conta'); await submit(second, secret, true)

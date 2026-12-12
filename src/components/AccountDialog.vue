@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { BookOpen, LogOut, UserRound, X } from '@lucide/vue'
+import { LogOut, UserRound, X } from '@lucide/vue'
 import { accountRequest } from '../services/account'
 import type { AccountState, AccountUser } from '../services/account'
 
-const props = defineProps<{ user: AccountUser | null; loading: boolean; guestCount: number; notice: string }>()
-const emit = defineEmits<{ close: []; authenticated: [state: AccountState]; loggedOut: []; importGuest: []; refresh: [] }>()
+const props = defineProps<{ user: AccountUser | null; loading: boolean; notice: string }>()
+const emit = defineEmits<{ close: []; authenticated: [state: AccountState]; loggedOut: []; refresh: [] }>()
 const dialog = ref<HTMLDialogElement | null>(null)
 const mode = ref<'login' | 'register' | 'password'>('login')
 const username = ref(''), password = ref(''), confirmation = ref(''), currentPassword = ref('')
-const pending = ref(false), error = ref(''), message = ref(''), confirmImport = ref(false)
+const pending = ref(false), error = ref(''), message = ref('')
 const locked = computed(() => pending.value || props.loading)
 onMounted(() => { dialog.value?.showModal() })
 function changeMode(next: 'login' | 'register' | 'password') {
@@ -47,20 +47,15 @@ async function logout() {
         <p v-if="message" class="account-message" role="status">{{ message }}</p>
         <template v-if="user && mode !== 'password'">
           <button class="button secondary" :disabled="locked" @click="emit('refresh')">{{ loading ? 'Atualizando…' : 'Atualizar fichário' }}</button>
-          <div v-if="guestCount" class="account-local-import">
-            <p>{{ guestCount }} cartas estão na cópia antiga deste navegador. Transfira para sua conta para remover essa cópia local.</p>
-            <template v-if="confirmImport"><p>Somar as cartas antigas à conta? A cópia local será removida depois do salvamento.</p><button class="button primary" :disabled="locked" @click="confirmImport = false; emit('importGuest')"><BookOpen :size="17" /> Confirmar transferência</button><button class="button secondary" :disabled="locked" @click="confirmImport = false">Voltar</button></template>
-            <button v-else class="button secondary" :disabled="locked" @click="confirmImport = true"><BookOpen :size="17" /> Transferir fichário antigo</button>
-          </div>
           <button class="button secondary" :disabled="locked" @click="changeMode('password')">Alterar senha</button>
           <button class="button secondary" :disabled="locked" @click="logout"><LogOut :size="18" /> {{ pending ? 'Saindo…' : 'Sair da conta' }}</button>
         </template>
         <form v-else @submit.prevent="submit">
           <label v-if="mode !== 'password'" for="account-username">Usuário<input id="account-username" v-model="username" name="username" autocomplete="username" autocapitalize="none" :spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{2,31}" minlength="3" maxlength="32" required :disabled="locked" /></label>
           <label v-if="mode === 'password'" for="account-current">Senha atual<input id="account-current" v-model="currentPassword" type="password" autocomplete="current-password" required maxlength="256" :disabled="locked" /></label>
-          <label for="account-password">{{ mode === 'password' ? 'Nova senha' : 'Senha' }}<input id="account-password" v-model="password" name="password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" minlength="12" maxlength="256" required :disabled="locked" /></label>
-          <label v-if="mode !== 'login'" for="account-confirmation">Confirme a senha<input id="account-confirmation" v-model="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="256" required :disabled="locked" /></label>
-          <p v-if="mode !== 'login'" class="account-hint">Use ao menos 12 caracteres. Guarde sua senha: ainda não há recuperação por e-mail.</p>
+          <label for="account-password">{{ mode === 'password' ? 'Nova senha' : 'Senha' }}<input id="account-password" v-model="password" name="password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" minlength="6" maxlength="256" required :disabled="locked" /></label>
+          <label v-if="mode !== 'login'" for="account-confirmation">Confirme a senha<input id="account-confirmation" v-model="confirmation" type="password" autocomplete="new-password" minlength="6" maxlength="256" required :disabled="locked" /></label>
+          <p v-if="mode !== 'login'" class="account-hint">Use ao menos 6 caracteres. Guarde sua senha: ainda não há recuperação por e-mail.</p>
           <button class="button primary" :disabled="locked">{{ locked ? 'Aguarde…' : mode === 'register' ? 'Criar conta' : mode === 'password' ? 'Salvar nova senha' : 'Entrar' }}</button>
           <button v-if="user" type="button" class="button secondary" :disabled="locked" @click="changeMode('login')">Voltar</button>
           <button v-else type="button" class="button secondary" :disabled="locked" @click="changeMode(mode === 'login' ? 'register' : 'login')">{{ mode === 'login' ? 'Ainda não tenho conta' : 'Já tenho conta' }}</button>

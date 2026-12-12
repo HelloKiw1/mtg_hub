@@ -12,37 +12,8 @@ export interface BinderTextEntry {
 }
 
 export type BinderQuantityMode = 'set' | 'add'
-export const BINDER_STORAGE_KEY = 'mtg-hub:binder:v1'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function isStoredEntry(value: unknown): value is BinderEntry {
-  if (!isRecord(value) || !isRecord(value.card)) return false
-  const card = value.card
-  return typeof card.id === 'string' && typeof card.name === 'string' &&
-    typeof card.lang === 'string' && typeof card.set === 'string' &&
-    typeof card.set_name === 'string' && typeof card.collector_number === 'string' &&
-    typeof card.rarity === 'string' && typeof card.scryfall_uri === 'string' &&
-    typeof value.quantity === 'number' && Number.isSafeInteger(value.quantity) && value.quantity > 0
-}
-
 function assertQuantity(quantity: number) {
   if (!Number.isSafeInteger(quantity) || quantity < 1) throw new Error('A quantidade deve ser um número inteiro maior que zero.')
-}
-
-export function loadBinder(storage: Storage): BinderEntry[] {
-  // Read-only compatibility with collections saved before account-only storage.
-  const saved = storage.getItem(BINDER_STORAGE_KEY)
-  if (saved === null) return []
-  let parsed: unknown
-  try { parsed = JSON.parse(saved) }
-  catch { throw new Error('Os dados salvos do fichário estão inválidos. Exporte uma cópia antes de limpar o armazenamento do navegador.') }
-  if (!Array.isArray(parsed) || !parsed.every(isStoredEntry)) {
-    throw new Error('Os dados salvos do fichário têm um formato inválido e não foram carregados.')
-  }
-  return parsed
 }
 
 export function updateBinderQuantity(

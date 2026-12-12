@@ -15,6 +15,7 @@ try{
    delete card.power;delete card.toughness;
  }
  const deckFixture=scenario.startsWith('deck-')?installDeckFixture(card,picture,scenario!=='deck-flow'):null;
+ if(scenario==='account-flow')localStorage.setItem('mtg-hub:binder:v1',JSON.stringify([{card,quantity:99}]));
  const app=createApp(App);app.mount('#app');await nextTick();const state=app._instance.setupState;
  let flowChecks;
  if(scenario==='mobile-flow')flowChecks=await runMobileFlow(app,card,image);
